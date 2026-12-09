@@ -449,18 +449,37 @@ function stops(items, color) {
 }
 function drawSumKpi() {
   const n = D.st.a, o = D.st.b, sa = D.ads.a.spend * D.fa, sb = D.ads.b.spend * D.fb;
+  const N = v => Math.round(v).toLocaleString("en-US"), P = v => v.toFixed(2) + "%", U2 = v => "$" + v.toFixed(2), dv = (x, y) => (y ? x / y : 0);
+  const ia = n.uimp || n.imp, ib = o.uimp || o.imp;
   const T = [
-    ["매출", n.gmv, o.gmv, usd, 1], ["주문", n.orders, o.orders, v => Math.round(v).toLocaleString("en-US"), 1],
-    ["객단가", n.orders ? n.gmv / n.orders : 0, o.orders ? o.gmv / o.orders : 0, v => "$" + v.toFixed(2), 1],
-    ["전환율 (주문 ÷ 방문)", n.uclk ? n.orders / n.uclk * 100 : 0, o.uclk ? o.orders / o.uclk * 100 : 0, v => v.toFixed(2) + "%", 1],
+    ["매출", n.gmv, o.gmv, usd, 1], ["노출 (unique impression)", ia, ib, N, 1], ["방문자 (unique click)", n.uclk, o.uclk, N, 1],
+    ["CTR (방문자 ÷ 노출)", dv(n.uclk, ia) * 100, dv(o.uclk, ib) * 100, P, 1], ["구매건 (Order)", n.orders, o.orders, N, 1],
+    ["평균단가 (AOV)", dv(n.gmv, n.orders), dv(o.gmv, o.orders), U2, 1], ["구매전환율 (CTOR)", dv(n.orders, n.uclk) * 100, dv(o.orders, o.uclk) * 100, P, 1],
+    ["GPM (노출 1,000회당 매출)", dv(n.gmv, ia) * 1000, dv(o.gmv, ib) * 1000, U2, 1],
     ["광고비 (상품 + 라이브)", sa, sb, usd, 0], ["ROI (매출 ÷ 광고비)", sa ? n.gmv / sa : 0, sb ? o.gmv / sb : 0, v => v.toFixed(2), 1]];
   $("#sumKpi").innerHTML = T.map(([t, a, b, f, good]) => { const d = a - b, p = b ? d / b * 100 : null;
-    return `<div><div class="t">${t}${D.norm && /매출|주문|광고비/.test(t) ? " (하루 평균)" : ""}</div><div class="v">${f(a)}</div><div class="s">비교 ${f(b)} · <span class="${good ? (Math.abs(p || 0) < 0.05 ? "muted" : p > 0 ? "up" : "down") : ""}">${p == null ? "-" : (p >= 0 ? "+" : "") + p.toFixed(1) + "%"}</span></div></div>`; }).join("");
-  // 매장 노출·방문이 어느 채널에서 나왔는지 (요약 숫자 바로 아래)
+    return `<div><div class="t">${t}${D.norm && /매출|구매건|광고비|노출|방문자 \(/.test(t) ? " (하루 평균)" : ""}</div><div class="v">${f(a)}</div><div class="s">비교 ${f(b)} · <span class="${good ? (Math.abs(p || 0) < 0.05 ? "muted" : p > 0 ? "up" : "down") : ""}">${p == null ? "-" : (p >= 0 ? "+" : "") + p.toFixed(1) + "%"}</span></div></div>`; }).join("");
+  // 제품별 지표: 전부 나열하지 않고 이름으로 찾아서 본다 (비우면 매출 상위 5개)
   let st = $("#sumTr"); if (!st) { st = document.createElement("div"); st.id = "sumTr"; $("#sumKpi").after(st); }
-  const th = trSrc(D.raw.traffic, "매장 노출이 나온 곳"); const pt = prodTrTable();
-  st.innerHTML = th ? `<div class="card" style="margin-top:12px;overflow:auto">${th}<p class="note" style="margin:6px 0 0">TikTok API의 콘텐츠 유형별 상품 노출과 순방문입니다. 같은 사람이 두 채널로 들어오면 채널마다 한 번씩 잡힙니다.</p>${pt}</div>` : "";
-  bindMore(st);
+  st.innerHTML = `<div class="card" style="margin-top:12px"><div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:8px"><h3 style="margin:0">제품별 지표</h3>
+    <input id="sumPq" type="search" placeholder="제품 이름으로 찾기 (비우면 매출 상위 5개)" value="${esc(window.SUMPQ || "")}" style="flex:1;min-width:220px;max-width:360px;padding:7px 10px;border:1px solid var(--line);border-radius:8px;background:transparent;color:inherit;font:inherit"></div>
+    <div id="sumPt" style="overflow:auto"></div><p class="note" style="margin:6px 0 0">큰 숫자는 기준 기간, 아래 작은 숫자는 비교 기간 대비 변화. 전환율 = 주문 ÷ 방문자, ATCR = 장바구니 담기 ÷ 클릭, GPM = 노출 1,000회당 매출. 매장 노출·방문자는 제품별 값을 더한 것이라 같은 사람이 여러 제품을 보면 겹칩니다.</p></div>`;
+  $("#sumPq").oninput = e => { window.SUMPQ = e.target.value; sumProdDraw(); };
+  sumProdDraw();
+}
+function sumProdDraw() {
+  const q = String(window.SUMPQ || "").trim().toLowerCase(), box = $("#sumPt"); if (!box) return;
+  const all = D.prods.filter(p => p.a.gmv > 0 || p.b.gmv > 0 || p.a.imp > 0).sort((x, y) => y.a.gmv - x.a.gmv);
+  const L = q ? all.filter(p => (p.name + " " + (p.full || "")).toLowerCase().includes(q)) : all.slice(0, 5);
+  if (!L.length) { box.innerHTML = `<p class="note">"${esc(q)}"에 맞는 제품이 없습니다.</p>`; return; }
+  const dv = (x, y) => (y ? x / y : 0), N = v => Math.round(v).toLocaleString("en-US"), P = v => v.toFixed(2) + "%", U2 = v => "$" + v.toFixed(2);
+  const COLS = [["매출", s => s.gmv, usd], ["노출", s => s.imp, N], ["방문자", s => s.uclk, N], ["ATCR", s => dv(s.atc, s.clk) * 100, P], ["전환율", s => dv(s.orders, s.uclk) * 100, P], ["객단가", s => dv(s.gmv, s.orders), U2], ["GPM", s => dv(s.gmv, s.imp) * 1000, U2],
+    ["AF 영상", s => s.cv, usd], ["상품카드", s => s.pc, usd], ["AF 라이브", s => s.cl, usd], ["브랜드 라이브", s => s.sl, usd], ["셀러 영상", s => s.sv, usd]];
+  const cell = (f, fmt, p) => { const a = f(p.a) || 0, b = f(p.b) || 0, c = b ? (a - b) / b * 100 : null;
+    return `<td class="n"><b>${fmt(a)}</b><br><span class="${c == null || Math.abs(c) < 0.05 ? "muted" : c > 0 ? "up" : "down"}" style="font-size:12px">${c == null ? (a ? "새로" : "-") : (c >= 0 ? "+" : "") + c.toFixed(0) + "%"}</span></td>`; };
+  const rows = L.map(p => `<tr><td title="${esc(p.full || p.name)}">${esc(p.name)}</td>${COLS.map(([, f, fmt]) => cell(f, fmt, p)).join("")}</tr>`);
+  const m = more(rows, 8, 20);
+  box.innerHTML = `<table><tr><th>제품${q ? ` (${L.length}개)` : " · 매출 상위 5개"}</th>${COLS.map(c => `<th class="n">${c[0]}</th>`).join("")}</tr>${m.body}</table>${m.btn}`; bindMore(box);
 }
 // 기간을 사람이 읽는 말로: 하루면 "11/16(월)", 여러 날이면 "11/2~11/8"
 const perLabel = P => P[0] === P[1] ? `${md(P[0])}(${DOW(P[0])})` : `${md(P[0])}~${md(P[1])}`;
@@ -499,7 +518,7 @@ function drawStorePipe() {
     {name: "객단가", v: `$${(o.gmv / o.orders).toFixed(2)} → $${(n.gmv / n.orders).toFixed(2)}`, c: c[3]},
     {name: "매출", v: `${usd(o.gmv)} → ${usd(n.gmv)}`, c: n.gmv - o.gmv, icon: "$"},
     {name: "광고비 (상품 / 라이브)", v: `${usd(D.ads.b.prodSpend * D.fb)} / ${usd(D.ads.b.liveSpend * D.fb)} → ${usd(D.ads.a.prodSpend * D.fa)} / ${usd(D.ads.a.liveSpend * D.fa)}`, c: null, cc: `ROI ${(o.gmv / (D.ads.b.spend * D.fb)).toFixed(2)} → ${(n.gmv / (D.ads.a.spend * D.fa)).toFixed(2)}`, icon: "₩"}
-  ]) + `<p class="note">매출 = 노출 × 방문률 × 전환율 × 객단가 (마디 아래 = 그 단계가 만든 매출 차이). 라이브 시청자는 방문에 안 잡혀 라이브가 큰 날은 방문률↓ 전환율↑로 보일 수 있습니다.</p>` + trSrc(D.raw.traffic, "매장 노출이 나온 곳");
+  ]) + `<p class="note">매출 = 노출 × 방문률 × 전환율 × 객단가 (마디 아래 = 그 단계가 만든 매출 차이). 라이브 시청자는 방문에 안 잡혀 라이브가 큰 날은 방문률↓ 전환율↑로 보일 수 있습니다.</p>`;
 }
 // ---------------- 추이 카드 · 미니 그래프 (레퍼런스: 보라색 영역 그래프 + 증감 배지)
 let GID = 0;
@@ -974,30 +993,6 @@ function judge(c) {
   return ["", ""];
 }
 // 노출·방문이 어느 채널에서 나왔는지 (TikTok API의 콘텐츠 유형별 값). T = {a: {live: {imp, uv}, video, card}, b: ...}
-function trSrc(T, title) {
-  if (!T) return "";
-  const CHS = trChs(T), g = (s, c, k) => ((T[s] || {})[c] || {})[k] || 0, f = s => (s === "a" ? D.fa : D.fb), real = CHS.length > 3;
-  const tot = s => CHS.reduce((x, [c]) => x + g(s, c, "imp"), 0); if (!(tot("a") + tot("b"))) return "";
-  const N = v => Math.round(v).toLocaleString(), pc = (v, t) => (t ? Math.round(v / t * 100) + "%" : "-");
-  return `<table><tr><th>${title}</th><th class="n">노출 (비교 → 기준)</th><th class="n">비중</th><th class="n">방문</th><th class="n">방문률</th>${real ? `<th class="n">구매자</th>` : ""}</tr>${CHS.map(([c, nm]) => { const ia = g("a", c, "imp"), ib = g("b", c, "imp"), ua = g("a", c, "uv"), ub = g("b", c, "uv");
-    return `<tr><td>${nm}</td><td class="n">${N(ib * f("b"))} → ${N(ia * f("a"))}</td><td class="n">${pc(ib, tot("b"))} → ${pc(ia, tot("a"))}</td><td class="n">${N(ub * f("b"))} → ${N(ua * f("a"))}</td><td class="n">${ib ? (ub / ib * 100).toFixed(1) : "-"}% → ${ia ? (ua / ia * 100).toFixed(1) : "-"}%</td>${real ? `<td class="n">${N(g("b", c, "cust") * f("b"))} → ${N(g("a", c, "cust") * f("a"))}</td>` : ""}</tr>`; }).join("")}</table>`;
-}
-// 유입 경로 목록. TikTok 제품 분석의 유입별 실제 값이 있으면 5개(제휴/셀러 구분), 없으면 예전 3개
-function trChs(T) { const has = c => ["a", "b"].some(s => (T[s] || {})[c]);
-  return has("cv") || has("sl") || has("pc") ? [["cv", "AF 영상"], ["cl", "AF 라이브"], ["sv", "셀러 영상"], ["sl", "브랜드 라이브"], ["pc", "상품카드"]] : [["video", "영상"], ["live", "라이브"], ["card", "상품카드"]]; }
-// 제품별 노출 경로: 제품마다 노출이 영상·라이브·상품카드 중 어디서 나왔는지 (기준 기간 값, 괄호는 비교 기간 대비 증감)
-function prodTrTable() {
-  const CH2 = trChs(D.raw.traffic || {}), CHS = CH2.map(x => x[0]), g = (p, s, c, k) => (((p.tr || {})[s] || {})[c] || {})[k] || 0;
-  const tot = (p, s) => CHS.reduce((x, c) => x + g(p, s, c, "imp"), 0) * (s === "a" ? D.fa : D.fb);
-  const L = D.prods.filter(p => p.tr && tot(p, "a") + tot(p, "b") > 0).sort((x, y) => tot(y, "a") - tot(x, "a")); if (!L.length) return "";
-  const N = v => Math.round(v).toLocaleString(), dl = (n, o) => { const d = n - o; return Math.abs(d) < 1 ? "" : ` <span class="${d > 0 ? "up" : "down"}" style="font-size:12px">${d > 0 ? "+" : "-"}${N(Math.abs(d))}</span>`; };
-  const rows = L.map(p => { const ta = tot(p, "a"), tb = tot(p, "b");
-    return `<tr><td>${esc(p.name)}</td><td class="n"><b>${N(ta)}</b>${dl(ta, tb)}</td>${CHS.map(c => { const va = g(p, "a", c, "imp") * D.fa, vb = g(p, "b", c, "imp") * D.fb;
-      return `<td class="n">${N(va)} <span class="muted" style="font-size:12px">${ta ? Math.round(va / ta * 100) : 0}%</span>${dl(va, vb)}</td>`; }).join("")}</tr>`; });
-  const m = more(rows, 12, 20);
-  return `<h3 style="margin:16px 0 6px">제품별 노출 경로 <span class="note" style="font-weight:400">· 기준 기간 노출, 옆의 %는 그 제품 노출 중 비중, 색 숫자는 비교 기간 대비 증감</span></h3>
-    <table><tr><th>제품</th><th class="n">노출 합</th>${CH2.map(x => `<th class="n">${x[1]}</th>`).join("")}</tr>${m.body}</table>${m.btn}`;
-}
 function prodCard(p, chKey) {
   const f = s => [s.imp, s.uclk / s.imp, s.orders / s.uclk, s.gmv / s.orders];
   const c = split(f(p.b), f(p.a), p.b.gmv, p.a.gmv);
@@ -1009,7 +1004,6 @@ function prodCard(p, chKey) {
     <tr><td>방문</td><td class="n">${Math.round(p.b.uclk).toLocaleString()} → ${Math.round(p.a.uclk).toLocaleString()}</td></tr>
     <tr><td>구매 전환율</td><td class="n">${p.b.uclk ? (p.b.orders / p.b.uclk * 100).toFixed(2) : "-"}% → ${p.a.uclk ? (p.a.orders / p.a.uclk * 100).toFixed(2) : "-"}%</td></tr>
     <tr><td>객단가</td><td class="n">$${p.b.orders ? (p.b.gmv / p.b.orders).toFixed(2) : "-"} → $${p.a.orders ? (p.a.gmv / p.a.orders).toFixed(2) : "-"}</td></tr>${ad}</table>
-    ${trSrc(p.tr, "노출이 나온 곳")}
     ${c[0] != null ? `<div class="why"><b>왜?</b> 노출 <b class="${cls(c[0])}">${sd(c[0])}</b> · 방문률 <b class="${cls(c[1])}">${sd(c[1])}</b> · 전환율 <b class="${cls(c[2])}">${sd(c[2])}</b> · 객단가 <b class="${cls(c[3])}">${sd(c[3])}</b></div>` : ""}
     ${tr.length ? `<div class="act"><b>광고 설정 변경</b>: ${tr.map(t => `${md(t.date)} Target ROI ${t.from} → ${t.to}`).join(", ")}</div>` : ""}
     <div class="why">채널: 영상 ${sd(p.a.cv - p.b.cv)} · AF 라이브 ${sd(p.a.cl - p.b.cl)} · 브랜드 라이브 ${sd(p.a.sl - p.b.sl)} · 상품카드 ${sd(p.a.pc - p.b.pc)} · 셀러 영상 ${sd(p.a.sv - p.b.sv)}</div>
