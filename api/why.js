@@ -163,7 +163,9 @@ module.exports = async (req, res) => {
       (hint[k] = hint[k] || {})[id] = { gmv: num(r[C.gmv]), sl: num(r[C.sl]), sv: num(r[C.sv]), pc: num(r[C.pc]) }; if (C.name >= 0 && C.name < 34 && r[C.name]) sheetName[id] = String(r[C.name]); }
     const useS = !!(sales && !sales.error && Object.keys(sales.pd).length);
     // 시트 합계가 D1과 맞는 날은 시트 값을 그대로 쓴다(채널 구분이 시트 쪽이 정확). 시트가 비었거나 D1과 다른 날만 D1 값으로 채운다.
-    const d1Day = useS ? splitSales(sales, hint) : {}; for (const k of Object.keys(d1Day)) if (!d1Day[k]._est) delete d1Day[k];
+    // AF 라이브·AF 영상(cl·cv)은 시트가 맞는 날에도 D1(제휴 주문 API) 값으로 바꾼다 (afDay). 시트보다 1~3% 낮게 나오지만 자동으로 쌓이는 값이다.
+    const d1Day = useS ? splitSales(sales, hint) : {}, afDay = {}; for (const k of Object.keys(d1Day)) if (!d1Day[k]._est) { afDay[k] = d1Day[k]; delete d1Day[k]; }
+    const afOf = (k, id, f) => (f === "cl" || f === "cv") && afDay[k] ? ((afDay[k][id] || {})[f] || 0) : null;
     const estDates = Object.keys(d1Day).filter(k => per(k)).sort(), estTrend = Object.keys(d1Day).sort();
     const salesWhy = !sales ? (q.sales === "sheet" ? "요청" : "DATA_API_KEY 없음") : sales.error ? sales.error : useS ? "" : "D1에 그 기간 매출이 없음";
     for (const r of mbv(rangesMain.prod)) {
@@ -173,7 +175,7 @@ module.exports = async (req, res) => {
       const e = prods[id] || (prods[id] = { id, name: String(r[C.name] || ""), a: z(), b: z(), live: { a: zl(), b: zl() } });
       for (const f in SLB) if (SLB[f] >= 0) e.live[p][f] += num(r[SLB[f]]);
       const dd = daily[k] || (daily[k] = { gmv: 0, sl: 0, cl: 0, cv: 0, sv: 0, pc: 0 });
-      for (const f of Object.keys(e.a)) { const v = C[f] >= 0 ? num(r[C[f]]) : 0; e[p][f] += v; store[p][f] += v; if (f in dd) dd[f] += v; }
+      for (const f of Object.keys(e.a)) { const o = afOf(k, id, f), v = o != null ? o : (C[f] >= 0 ? num(r[C[f]]) : 0); e[p][f] += v; store[p][f] += v; if (f in dd) dd[f] += v; }
     }
 
     for (const k in d1Day) { const p = per(k); if (!p) continue;
@@ -191,7 +193,8 @@ module.exports = async (req, res) => {
     const trend = { dates: tDates, gmv: zeros(), sl: zeros(), cl: zeros(), cv: zeros(), pc: zeros(), sv: zeros(), orders: zeros(), uclk: zeros(), imp: zeros(), adSpend: zeros(), adLive: zeros(), adGmv: zeros() };
     for (const r of trendRows) {
       const k = dkey(r[0]); const i = ti[k]; if (i === undefined || d1Day[k] || !String(r[C.id] || "").trim()) continue;
-      for (const f of ["gmv", "sl", "cl", "cv", "pc", "sv", "orders", "uclk", "imp"]) if (C[f] >= 0) trend[f][i] += num(r[C[f]]);
+      const id = String(r[C.id] || "").trim();
+      for (const f of ["gmv", "sl", "cl", "cv", "pc", "sv", "orders", "uclk", "imp"]) { const o = afOf(k, id, f); if (o != null) trend[f][i] += o; else if (C[f] >= 0) trend[f][i] += num(r[C[f]]); }
     }
     for (const k in d1Day) { const i = ti[k]; if (i === undefined) continue;
       for (const id in d1Day[k]) { if (id === "_est") continue; const v = d1Day[k][id]; for (const f of ["gmv", "sl", "cl", "cv", "pc", "sv", "orders", "uclk", "imp"]) trend[f][i] += v[f] || 0; } }
@@ -350,7 +353,7 @@ module.exports = async (req, res) => {
       creatives, troi, boosts, kills, firstSales: cviews.firstSales, posters: cviews.posters, ...(cvErr ? { creatorViewsError: cvErr } : {}),
       brandLive: { a: blive.a, b: blive.b, lastBeforeA: lastPrev, daily: bday },
       afLive: creators,
-      source: { main: MAIN, ads: ADS, adsFrom: useD1 ? "d1" : "sheet", ...(adsWhy ? { adsNote: adsWhy } : {}), salesCheck: useS ? "d1" : "none", ...(salesWhy ? { salesNote: salesWhy } : {}), ...(estDates.length ? { d1Dates: estDates } : {}), ...(estTrend.length ? { d1TrendDates: estTrend } : {}), tabs: Object.fromEntries(Object.entries(T).map(([k, v]) => [k, v ? v.title : null])) }
+      source: { main: MAIN, ads: ADS, adsFrom: useD1 ? "d1" : "sheet", ...(adsWhy ? { adsNote: adsWhy } : {}), salesCheck: useS ? "d1" : "none", afFrom: useS ? "d1" : "sheet", ...(salesWhy ? { salesNote: salesWhy } : {}), ...(estDates.length ? { d1Dates: estDates } : {}), ...(estTrend.length ? { d1TrendDates: estTrend } : {}), tabs: Object.fromEntries(Object.entries(T).map(([k, v]) => [k, v ? v.title : null])) }
     };
     MEM[ck] = { ts: Date.now(), val: out };
     send(res, out);
