@@ -309,6 +309,20 @@ section[data-panel]{display:flex;flex-direction:column;gap:12px}
 input.adck,#adckAll{width:16px;height:16px;accent-color:var(--ink);cursor:pointer;vertical-align:-3px;margin:0}
 #adbar{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);z-index:30;display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:center;max-width:calc(100vw - 24px);background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:10px 14px;box-shadow:0 8px 28px rgba(0,0,0,.22);font-size:13.5px}
 #adbar .btn{padding:7px 12px;font-size:13px}
+#chatFab{position:fixed;right:18px;bottom:18px;z-index:40;border:0;border-radius:999px;padding:11px 18px;font:inherit;font-weight:700;font-size:14px;background:var(--accent);color:var(--accent-ink);cursor:pointer;box-shadow:0 6px 22px rgba(0,0,0,.25)}
+#chatBox{position:fixed;right:18px;bottom:18px;z-index:41;width:min(420px,calc(100vw - 24px));height:min(620px,calc(100vh - 36px));display:flex;flex-direction:column;background:var(--surface);color:var(--ink);border:1px solid var(--line);border-radius:14px;box-shadow:0 12px 40px rgba(0,0,0,.3);overflow:hidden}
+#chatBox[hidden]{display:none}
+#chatBox .ch{display:flex;align-items:center;gap:8px;padding:11px 14px;border-bottom:1px solid var(--line);font-weight:700}
+#chatBox .ch small{font-weight:400;color:var(--muted);font-size:12px}
+#chatLog{flex:1;overflow:auto;padding:12px 14px;display:flex;flex-direction:column;gap:10px;font-size:13.5px;line-height:1.55}
+#chatLog .m{max-width:92%;padding:8px 11px;border-radius:12px;word-break:break-word}
+#chatLog .m.u{align-self:flex-end;background:var(--accent);color:var(--accent-ink);white-space:pre-wrap}
+#chatLog .m.a{align-self:flex-start;background:var(--bg);border:1px solid var(--line)}
+#chatLog .m.a p{margin:0 0 6px} #chatLog .m.a p:last-child{margin:0} #chatLog .m.a ul{margin:2px 0 6px;padding-left:18px}
+#chatLog .m.a table{border-collapse:collapse;font-size:12.5px;margin:4px 0} #chatLog .m.a td,#chatLog .m.a th{border:1px solid var(--line);padding:2px 6px;text-align:left}
+#chatLog .sug{display:flex;flex-wrap:wrap;gap:6px}
+#chatForm{display:flex;gap:8px;padding:10px 12px;border-top:1px solid var(--line)}
+#chatIn{flex:1;font:inherit;font-size:13.5px;border:1px solid var(--line);border-radius:8px;padding:8px 10px;background:var(--bg);color:var(--ink);resize:none;height:40px}
 .bar2x{display:flex;flex-direction:column;gap:2px} .bar2x i{display:block;height:7px;border-radius:3px;min-width:2px}
 .mhint{display:none;font-size:12px;color:var(--muted);padding:0 8px}
 @media (max-width:700px){.mhint{display:block}}
@@ -2135,6 +2149,72 @@ const redraw = () => { if (D) { drawWaterfall(); drawTop50(); drawMap(); drawCVi
 mq.addEventListener ? mq.addEventListener("change", redraw) : mq.addListener(redraw);
 new MutationObserver(redraw).observe(document.documentElement, {attributes: true, attributeFilter: ["data-theme"]});
 load();
+// ---------------- 챗봇: 화면에 이미 읽어 둔 데이터를 요약해 /api/chat 으로 보내고, 그 데이터만 근거로 답을 받는다
+let CHAT = [], CHATBUSY = false;
+const r2 = v => typeof v === "number" ? Math.round(v * 100) / 100 : v;
+const rObj = o => { if (!o) return o; const r = {}; for (const k in o) if (o[k]) r[k] = r2(o[k]); return r; };
+function chatCtx() {
+  const R = D.raw, M = sheetMarks(), sum = A => (A || []).reduce((x, y) => x + (y || 0), 0);
+  const pk = p => Math.max(p.a.gmv || 0, p.b.gmv || 0) + ((p.ads && (p.ads.a.spend + p.ads.b.spend)) || 0);
+  const products = R.products.filter(p => pk(p) > 0).sort((x, y) => pk(y) - pk(x)).slice(0, 35).map(p => ({id: p.id, name: short(p.name), a: rObj(p.a), b: rObj(p.b), ad: p.ads ? {a: rObj(p.ads.a), b: rObj(p.ads.b)} : undefined, liveA: p.live && p.live.a.gmv ? r2(p.live.a.gmv) : undefined, liveB: p.live && p.live.b.gmv ? r2(p.live.b.gmv) : undefined, priceA: p.price && p.price.a ? p.price.a.avg : undefined, priceB: p.price && p.price.b ? p.price.b.avg : undefined}));
+  const ck = c => c.sa + c.sb + c.s7 / 2 + (c.ga + c.gb) / 5;
+  const creatives = D.cre.filter(c => ck(c) > 0).sort((x, y) => ck(y) - ck(x)).slice(0, 120).map(c => { const k = M.kill[c.cid], b = (M.bst[c.cid] || []).slice(-1)[0];
+    return {cid: c.cid, by: c.creator || undefined, product: c.name, camp: c.camp, posted: c.posted, sa: r2(c.sa), sb: r2(c.sb), ga: r2(c.ga), gb: r2(c.gb), s7: r2(c.s7), g7: r2(c.g7), sp: c.spark.spend.map(v => Math.round(v)), gm: c.spark.gmv.map(v => Math.round(v)),
+      kill: k ? (k.react && k.reactDate ? "KILL " + k.date + " → 다시 켬 " + k.reactDate : "KILL " + k.date) : undefined, boost: b ? b.start + "~" + b.end + (b.budget ? " $" + b.budget + "/일" : "") : undefined}; });
+  const lo = addD(D.A[1], -14), kc = {};
+  (R.kills || []).filter(k => k.date >= lo).forEach(k => { const key = k.date + " " + k.camp; kc[key] = (kc[key] || 0) + 1; });
+  const T = R.trend, trend = {}; for (const k in T) trend[k] = k === "dates" ? T[k] : T[k].map(v => Math.round(v));
+  const live = L => (L || []).map(x => ({date: x.date, title: x.title, start: x.start, minutes: x.minutes, gmv: r2(x.gmv), orders: x.orders, viewers: x.viewers, clicks: x.clicks, impr: x.impr}));
+  return JSON.stringify({기준기간a: D.A, 비교기간b: D.B, 일평균비교: D.norm || undefined, 광고데이터날짜: R.sparkDates, store: {a: rObj(R.store.a), b: rObj(R.store.b)}, ads: {a: rObj(R.ads.a), b: rObj(R.ads.b)}, trend,
+    rules: {...RULE, 설명: "최근 days일 기준. KILL 검토: 광고비 killSpend 이상이고 ROI killRoi 미만. 주의: ROI warnRoi 미만. 좋음: ROI goodRoi 이상. 부스팅 권장: ROI boostRoi 이상이고 일 광고비 boostDaily 이상, 매출 난 날 boostDays일 이상, 매출 boostGmv 이상."},
+    products, creatives, 소재전체수: D.cre.length,
+    troi: (R.troi || []).slice(-40), boosts: (R.boosts || []).filter(b => b.end >= lo).map(b => ({start: b.start, end: b.end, camp: b.camp, cid: b.cid, by: b.creator || undefined, budget: b.budget || undefined})),
+    kills: kc, brandLive: {a: live(R.brandLive.a), b: live(R.brandLive.b)},
+    afLive: (R.afLive || []).slice(0, 15).map(c => ({h: c.h, a: rObj(c.a), b: rObj(c.b)})),
+    creators: (R.topCreators || []).slice(0, 25).map(c => ({h: c.h, gmv30: c.gmv, video: c.video, live: c.live, last7: c.last7, prev7: c.prev7, posts7: c.posts7, posts30: c.posts30, lastPost: c.lastPost, top: (c.topProducts || []).slice(0, 2).map(t => short(t.name) + " $" + Math.round(t.pay))}))});
+}
+// 답변 표시: 글자를 먼저 안전하게 바꾼 뒤 굵게·글머리표·표만 꾸민다
+function chatMd(t) {
+  const L = esc(t).split("\n"), out = []; let ul = false, tb = false;
+  const end = () => { if (ul) { out.push("</ul>"); ul = false; } if (tb) { out.push("</table>"); tb = false; } };
+  const inl = x => x.replace(/\*\*([^*]+)\*\*/g, "<b>$1</b>").replace(/`([^`]+)`/g, "<code>$1</code>");
+  for (const raw of L) { const x = raw.trim();
+    if (/^\|.*\|$/.test(x)) { if (/^\|[\s:|-]+\|$/.test(x)) continue; if (ul) end(); if (!tb) { out.push("<table>"); tb = true; } out.push("<tr>" + x.slice(1, -1).split("|").map(c => "<td>" + inl(c.trim()) + "</td>").join("") + "</tr>"); continue; }
+    const m = x.match(/^(?:[-*•]|\d+[.)])\s+(.*)$/);
+    if (m) { if (tb) end(); if (!ul) { out.push("<ul>"); ul = true; } out.push("<li>" + inl(m[1]) + "</li>"); continue; }
+    end(); if (x) out.push("<p>" + inl(x.replace(/^#+\s*/, "")) + "</p>"); }
+  end(); return out.join("");
+}
+const CHAT_SUG = ["매출이 왜 변했어? 원인 3가지만", "지금 꺼야 할 소재 알려줘", "부스팅할 만한 소재는?", "광고 효율이 가장 나쁜 제품은?", "어제 라이브는 어땠어?"];
+function chatDraw() {
+  const log = $("#chatLog"); if (!log) return;
+  log.innerHTML = (CHAT.length ? "" : `<div class="m a"><p>지금 화면에 보이는 기간의 데이터로 답합니다. 기간을 바꾸면 바뀐 데이터로 답합니다.</p></div><div class="sug">${CHAT_SUG.map(q => `<button class="chip" type="button" data-q="${esc(q)}">${esc(q)}</button>`).join("")}</div>`)
+    + CHAT.map(m => `<div class="m ${m.role === "user" ? "u" : "a"}">${m.role === "user" ? esc(m.content) : chatMd(m.content)}</div>`).join("") + (CHATBUSY ? `<div class="m a note">답을 찾는 중…</div>` : "");
+  log.querySelectorAll("[data-q]").forEach(b => b.onclick = () => chatSend(b.dataset.q));
+  log.scrollTop = log.scrollHeight;
+}
+async function chatSend(q) {
+  q = String(q || "").trim(); if (!q || CHATBUSY) return;
+  if (!D) { CHAT.push({role: "user", content: q}, {role: "assistant", content: "아직 데이터를 읽는 중입니다. 화면이 뜬 뒤 다시 물어봐 주세요.", err: 1}); chatDraw(); return; }
+  CHAT.push({role: "user", content: q}); CHATBUSY = true; chatDraw();
+  try {
+    const r = await fetch("/api/chat", {method: "POST", headers: {"content-type": "application/json"}, body: JSON.stringify({ctx: chatCtx(), messages: CHAT.filter(m => !m.err).map(m => ({role: m.role, content: m.content}))})}).then(x => x.json());
+    CHAT.push(r.error ? {role: "assistant", content: "답하지 못했습니다: " + r.error, err: 1} : {role: "assistant", content: r.answer});
+  } catch (e) { CHAT.push({role: "assistant", content: "답하지 못했습니다: " + e.message, err: 1}); }
+  CHATBUSY = false; chatDraw();
+}
+(function chatInit() {
+  const fab = document.createElement("button"); fab.id = "chatFab"; fab.type = "button"; fab.textContent = "데이터에 질문하기"; document.body.appendChild(fab);
+  const box = document.createElement("div"); box.id = "chatBox"; box.hidden = true;
+  box.innerHTML = `<div class="ch">데이터에 질문하기 <small>화면 데이터 기준 · AI 답변</small><button class="chip" type="button" id="chatNew" style="margin-left:auto">새 대화</button><button class="chip" type="button" id="chatX">닫기</button></div><div id="chatLog"></div><form id="chatForm"><textarea id="chatIn" placeholder="예: 퍼스트 광고 효율 어때?" maxlength="1000"></textarea><button class="btn" type="submit">보내기</button></form>`;
+  document.body.appendChild(box);
+  const inp = box.querySelector("#chatIn"), go = () => { const v = inp.value; inp.value = ""; chatSend(v); };
+  fab.onclick = () => { box.hidden = false; fab.hidden = true; chatDraw(); inp.focus(); };
+  box.querySelector("#chatX").onclick = () => { box.hidden = true; fab.hidden = false; };
+  box.querySelector("#chatNew").onclick = () => { if (!CHATBUSY) { CHAT = []; chatDraw(); } };
+  box.querySelector("#chatForm").onsubmit = e => { e.preventDefault(); go(); };
+  inp.onkeydown = e => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); go(); } };
+})();
 </script>
 </body>
 </html>
