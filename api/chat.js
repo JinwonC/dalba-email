@@ -1,6 +1,7 @@
 // 매출 원인 지도 챗봇. 화면이 이미 읽어 둔 데이터를 요약(ctx)해서 보내면, 그 데이터만 근거로 답한다.
 //  POST /api/chat  { ctx?: "<요약 JSON 문자열>", screen?: {a,a2,b,b2}, rules?, messages: [{role: "user"|"assistant", content}] }
-//  - ctx(화면 데이터 요약)가 질문한 날짜를 덮지 못하면 AI가 load_period 도구로 그 기간을 직접 읽는다 (/api/why 와 같은 계산, 읽기 전용).
+//  - ctx(화면 데이터 요약)가 질문한 날짜를 덮지 못하면 AI가 load_period 도구로 그 기간을 직접 읽는다.
+//    먼저 Cloudflare D1(dalba-check 가 쌓는 TikTok 원본, 조회 0.2초)에서 읽고, D1에 없는 날짜만 시트(/api/why 와 같은 계산)로 읽는다. 모두 읽기 전용.
 //    그래서 화면이 다 뜨기 전에도, 화면과 다른 날짜도 물어볼 수 있다.
 //  GET  /api/chat  → { ready }  (키가 설정돼 있는지)
 //  - 이 사이트 화면에서 보낸 요청만 받는다 (Origin 확인). 읽기만 하고 시트·D1에 쓰지 않는다.
@@ -48,7 +49,74 @@ function digest(R, rule) {
     afLive: (R.afLive || []).slice(0, 15).map(c => ({ h: c.h, a: rObj(c.a), b: rObj(c.b) })),
     creators: (R.topCreators || []).slice(0, 25).map(c => ({ h: c.h, gmv30: c.gmv, video: c.video, live: c.live, last7: c.last7, prev7: c.prev7, posts7: c.posts7, posts30: c.posts30, lastPost: c.lastPost, top: (c.topProducts || []).slice(0, 2).map(t => short(t.name) + " $" + Math.round(t.pay)) })) };
 }
-const TOOLS = [{ functionDeclarations: [{ name: "load_period", description: "한 기간의 매출·광고·제품·소재·라이브 데이터를 읽어 온다. [데이터]가 없거나, 질문한 날짜가 [데이터]의 기준기간 a·비교기간 b와 다를 때 부른다. 10초쯤 걸린다.",
+// ---------- Cloudflare D1 에서 한 기간을 읽어 요약한다
+const { d1, d1Rows } = require("./d1");
+const num = v => { const x = +(v && typeof v === "object" ? v.amount : v); return Number.isFinite(x) ? x : 0; };
+let NAMES = null;
+async function prodNames() {
+  if (NAMES && Date.now() - NAMES.ts < 3600000) return NAMES.m;
+  const m = {}; try { ((await d1("products")).rows || []).forEach(r => { m[r.product_id] = short(r.name); }); } catch (e) {}
+  NAMES = { ts: Date.now(), m }; return m;
+}
+const chunks = (from, to, n) => { const out = []; for (let k = from; k <= to; k = addD(k, n)) { const e = addD(k, n - 1); out.push([k, e < to ? e : to]); } return out; };
+const rowsBy = async (ds, from, to, n) => (await Promise.all(chunks(from, to, n).map(c => d1Rows(ds, c[0], c[1])))).flat().map(r => r.data);
+async function loadD1(q, rule) {
+  const a = q.a, a2 = q.a2 || a, len = Math.round((Date.parse(a2) - Date.parse(a)) / DAY) + 1;
+  const b = q.b || addD(a, -len), b2 = q.b2 || (q.b ? b : addD(a, -1));
+  const lenB = Math.round((Date.parse(b2) - Date.parse(b)) / DAY) + 1;
+  if (len > 31 || lenB > 31) throw new Error("한 기간은 31일까지 읽을 수 있습니다");
+  const P = { a: [a, a2], b: [b, b2] }, small = len + lenB <= 6;
+  const both = async (ds, n) => { const [x, y] = await Promise.all([rowsBy(ds, a, a2, n), rowsBy(ds, b, b2, n)]); return { a: x, b: y }; };
+  const [names, shop, pch, camp, item, live, aff] = await Promise.all([prodNames(), both("shop_daily", 31), both("product_channel_daily", 16), both("ads_gmv_campaign", 16), both("ads_gmv_item", 2), both("live_sessions", 16),
+    small ? both("affiliate_orders", 1) : Promise.resolve(null)]);
+  if (!shop.a.length) throw new Error("D1에 그 날짜의 매장 데이터가 없습니다");
+  const out = { 출처: "Cloudflare D1 (TikTok API 원본)", 기준기간a: P.a, 비교기간b: P.b, 기간일수: { a: len, b: lenB }, 값: "기간 합계" };
+  // 매장
+  const CH = { LIVE: "live", VIDEO: "video", PRODUCT_CARD: "card" };
+  const shopOf = R => { const o = { gmv: 0, live: 0, video: 0, card: 0, orders: 0, items: 0, refunds: 0, visitors: 0, pageViews: 0 }, daily = [];
+    R.forEach(d => { const S = d.sales || {}, g = S.gmv || {}, T = d.traffic || {}, day = { date: d.start_date, gmv: r2(num(g.overall)), orders: S.orders_count || 0, visitors: T.avg_visitors || 0, cvr: T.avg_conversation_rate };
+      o.gmv += num(g.overall); (g.breakdowns || []).forEach(x => { const k = CH[x.type]; if (k) { o[k] += num(x.gmv); day[k] = r2(num(x.gmv)); } });
+      o.orders += S.orders_count || 0; o.items += S.items_sold || 0; o.refunds += num(S.refunds); o.visitors += T.avg_visitors || 0; o.pageViews += T.avg_page_views || 0; daily.push(day); });
+    return { ...rObj(o), 주문전환율: o.visitors ? r2(o.orders / o.visitors * 100) + "%" : undefined, daily: daily.sort((x, y) => x.date < y.date ? -1 : 1) }; };
+  out.store = { a: shopOf(shop.a), b: shopOf(shop.b), 설명: "gmv 전체, live·video·card 채널별(셀러+제휴 합), visitors 방문자" };
+  // 제품 × 채널 (제휴/셀러 구분)
+  const prod = {};
+  for (const side of ["a", "b"]) pch[side].forEach(d => { const k = CH[d.content_type]; if (!k) return; const e = prod[d.product_id] = prod[d.product_id] || { a: {}, b: {} }, o = e[side];
+    const g = num((d.total || {}).gmv), af = num((d.affiliate || {}).gmv);
+    o.gmv = (o.gmv || 0) + g; o.items = (o.items || 0) + ((d.total || {}).items_sold || 0); o[k] = (o[k] || 0) + g; o[k + "Af"] = (o[k + "Af"] || 0) + af; o.pv = (o.pv || 0) + ((d.traffic || {}).page_views || 0); });
+  out.products = Object.entries(prod).map(([id, e]) => ({ id, name: names[id] || id, a: rObj(e.a), b: rObj(e.b) })).filter(x => (x.a.gmv || 0) + (x.b.gmv || 0) > 0)
+    .sort((x, y) => Math.max(y.a.gmv || 0, y.b.gmv || 0) - Math.max(x.a.gmv || 0, x.b.gmv || 0)).slice(0, 35);
+  out.products설명 = "gmv 제품 매출, live·video·card 채널별 매출, liveAf·videoAf·cardAf 는 그중 제휴(AF) 몫(나머지가 셀러 몫), pv 상품 페이지 조회";
+  // 광고: 캠페인 · 소재
+  const cname = {}; [...item.a, ...item.b].forEach(x => { if (x["캠페인명"]) cname[x["캠페인ID"]] = x["캠페인명"]; });
+  const agg = (R, key) => { const m = {}; R.forEach(x => { const k = x[key]; if (!k) return; const o = m[k] = m[k] || { spend: 0, gmv: 0, orders: 0, camp: x["캠페인ID"] }; o.spend += num(x["지출금액"]); o.gmv += num(x["총매출(GMV)"]); o.orders += num(x["주문수"]); }); return m; };
+  const tot = R => { const o = { spend: 0, gmv: 0, orders: 0 }; R.forEach(x => { o.spend += num(x["지출금액"]); o.gmv += num(x["총매출(GMV)"]); o.orders += num(x["주문수"]); }); return { ...rObj(o), roi: o.spend ? r2(o.gmv / o.spend) : undefined }; };
+  out.ads = { a: tot(camp.a), b: tot(camp.b) };
+  const ca = agg(camp.a, "캠페인ID"), cb = agg(camp.b, "캠페인ID"), z = { spend: 0, gmv: 0, orders: 0 };
+  out.campaigns = [...new Set([...Object.keys(ca), ...Object.keys(cb)])].map(id => { const x = ca[id] || z, y = cb[id] || z; return { camp: cname[id] || id, sa: r2(x.spend), ga: r2(x.gmv), sb: r2(y.spend), gb: r2(y.gmv), roiA: x.spend ? r2(x.gmv / x.spend) : undefined, roiB: y.spend ? r2(y.gmv / y.spend) : undefined }; })
+    .filter(c => c.sa + c.sb > 0).sort((x, y) => (y.sa + y.sb) - (x.sa + x.sb)).slice(0, 40);
+  const by = {}; if (aff) [...aff.a, ...aff.b].forEach(o => (o.skus || []).forEach(k => { if (k.content_id && k.creator_username) by[k.content_id] = k.creator_username; }));
+  const ia = agg(item.a, "소재ID"), ib = agg(item.b, "소재ID");
+  out.creatives = [...new Set([...Object.keys(ia), ...Object.keys(ib)])].map(id => { const x = ia[id] || z, y = ib[id] || z; return { cid: id, by: by[id], camp: cname[(ia[id] || ib[id]).camp], sa: r2(x.spend), ga: r2(x.gmv), sb: r2(y.spend), gb: r2(y.gmv) }; })
+    .filter(c => c.sa + c.sb > 0).sort((x, y) => (y.sa + y.sb + (y.ga + y.gb) / 5) - (x.sa + x.sb + (x.ga + x.gb) / 5)).slice(0, 80);
+  out.소재전체수 = new Set([...Object.keys(ia), ...Object.keys(ib)]).size;
+  out.광고설명 = "sa/sb 기간 a/b 광고비, ga/gb 광고매출. 이 데이터의 소재 값은 해당 기간 합계뿐이라 '최근 7일' 판정(rules)은 기간을 7일로 읽었을 때만 그대로 적용된다";
+  out.rules = { ...rule, 설명: RULE_NOTE };
+  // 라이브
+  const liveOf = R => R.map(d => { const S = d.sales_performance || {}, I = d.interaction_performance || {}; return { who: d.username, title: d.title || undefined, minutes: Math.round((+d.end_time - +d.start_time) / 60) || undefined, gmv: r2(num(S.gmv)), items: S.items_sold || 0, viewers: I.viewers, clicks: I.product_clicks }; })
+    .filter(x => x.gmv > 0).sort((x, y) => y.gmv - x.gmv).slice(0, 15);
+  out.live = { a: liveOf(live.a), b: liveOf(live.b), 방송수: { a: live.a.length, b: live.b.length }, 설명: "who 가 dalba 로 시작하면 브랜드 라이브, 나머지는 제휴 크리에이터 라이브" };
+  // 제휴 크리에이터 (짧은 기간만)
+  if (aff) { const cr = {}; for (const side of ["a", "b"]) aff[side].forEach(o => (o.skus || []).forEach(k => { const h = k.creator_username; if (!h) return; const e = cr[h] = cr[h] || { a: 0, b: 0, video: 0, live: 0 }, v = num(k.estimated_commission_base) || num(k.price) * (k.quantity || 1);
+      e[side] += v; if (side === "a") { if (k.content_type === "VIDEO") e.video += v; else if (k.content_type === "LIVE") e.live += v; } }));
+    out.creators = Object.entries(cr).map(([h, e]) => ({ h, a: r2(e.a), b: r2(e.b), videoA: r2(e.video) || undefined, liveA: r2(e.live) || undefined })).sort((x, y) => Math.max(y.a, y.b) - Math.max(x.a, x.b)).slice(0, 25);
+    out.creators설명 = "제휴 주문 기준 크리에이터별 매출 (a/b 기간)"; }
+  else out.creators설명 = "기간이 길어 크리에이터별 매출은 읽지 않았다 (두 기간 합쳐 6일 이하일 때만 읽는다)";
+  out.없는것 = "시트 기록(KILL·Creative Boost·Target ROI 변경)과 판매가는 이 데이터에 없다. [데이터](화면)에 있으면 그것을 쓴다.";
+  return out;
+}
+
+const TOOLS = [{ functionDeclarations: [{ name: "load_period", description: "한 기간의 매출·광고·제품(채널별, 제휴/셀러 구분)·소재·라이브·크리에이터 데이터를 읽어 온다. [데이터]가 없거나, 질문한 날짜가 [데이터]의 기준기간 a·비교기간 b와 다를 때 부른다. 1~3초 걸린다. 한 기간은 31일까지.",
   parameters: { type: "object", properties: { a: { type: "string", description: "기준 기간 시작일 YYYY-MM-DD" }, a2: { type: "string", description: "기준 기간 끝일. 하루면 a와 같게" }, b: { type: "string", description: "비교 기간 시작일. 비우면 바로 앞의 같은 길이" }, b2: { type: "string", description: "비교 기간 끝일" } }, required: ["a"] } }] }];
 
 const SYSTEM = `당신은 d'Alba 미국 TikTok Shop 팀의 데이터 분석 도우미입니다. 아래 [데이터]는 '매출 원인 지도' 화면이 지금 보여 주는 숫자를 요약한 것입니다(없을 수도 있습니다).
@@ -78,7 +146,12 @@ const SYSTEM = `당신은 d'Alba 미국 TikTok Shop 팀의 데이터 분석 도�
 module.exports = async (req, res) => {
   try {
     const key = process.env.GEMINI_API_KEY;
-    if (req.method === "GET") { res.status(200).json({ ready: !!key }); return; }
+    if (req.method === "GET") {
+      // 점검용: x-agent-token 이 있으면 D1 요약을 그대로 보여 준다 (GET /api/chat?a=2026-12-07)
+      const q = req.query || {};
+      if (isDate(q.a) && process.env.AGENT_SAVE_TOKEN && req.headers["x-agent-token"] === process.env.AGENT_SAVE_TOKEN) { const t = Date.now(), d = await loadD1(q, RULE_DEF); res.status(200).json({ ms: Date.now() - t, data: d }); return; }
+      res.status(200).json({ ready: !!key }); return;
+    }
     if (req.method !== "POST") { res.status(405).json({ error: "POST만 받습니다" }); return; }
     const host = String(req.headers.host || ""), from = String(req.headers.origin || req.headers.referer || "");
     let okFrom = false; try { okFrom = !!from && new URL(from).host === host; } catch (e) {}
@@ -128,9 +201,14 @@ module.exports = async (req, res) => {
         if (p.functionCall.name !== "load_period" || !isDate(g.a)) resp = { error: "a=YYYY-MM-DD 가 필요합니다" };
         else {
           q.a = g.a; if (isDate(g.a2) && g.a2 >= g.a) q.a2 = g.a2; if (isDate(g.b)) { q.b = g.b; q.b2 = isDate(g.b2) && g.b2 >= g.b ? g.b2 : g.b; }
-          const raw = await Promise.race([loadWhy(q), new Promise(r => setTimeout(() => r({ error: "데이터를 읽는 데 너무 오래 걸렸습니다" }), 30000))]);
-          if (!raw || raw.error) resp = { error: (raw && raw.error) || "데이터를 읽지 못했습니다" };
-          else { resp = { data: digest(raw, rule) }; loaded.push({ a: raw.periods.a, b: raw.periods.b }); }
+          let dd = null, d1Err = "";
+          if (process.env.DATA_API_KEY) try { dd = await Promise.race([loadD1(q, rule), new Promise((_, rj) => setTimeout(() => rj(new Error("D1 응답 지연")), 20000))]); } catch (e) { d1Err = String(e.message || e); }
+          if (dd) { resp = { data: dd }; loaded.push({ a: dd.기준기간a, b: dd.비교기간b, from: "d1" }); }
+          else {
+            const raw = await Promise.race([loadWhy(q), new Promise(r => setTimeout(() => r({ error: "데이터를 읽는 데 너무 오래 걸렸습니다" }), 30000))]);
+            if (!raw || raw.error) resp = { error: (raw && raw.error) || "데이터를 읽지 못했습니다" };
+            else { resp = { data: digest(raw, rule) }; loaded.push({ a: raw.periods.a, b: raw.periods.b, from: "sheet", d1Err }); }
+          }
         }
         out.push({ functionResponse: Object.assign({ name: p.functionCall.name, response: resp }, p.functionCall.id ? { id: p.functionCall.id } : {}) });
       }

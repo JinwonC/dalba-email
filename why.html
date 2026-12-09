@@ -2189,7 +2189,7 @@ const CHAT_SUG = ["매출이 왜 변했어? 원인 3가지만", "지금 꺼야 �
 function chatDraw() {
   const log = $("#chatLog"); if (!log) return;
   log.innerHTML = (CHAT.length ? "" : `<div class="m a"><p>날짜를 말하지 않으면 지금 화면 기간으로 답합니다. "12/8은 어땠어?"처럼 다른 날짜를 물으면 그 날짜 데이터를 새로 읽어 답합니다.</p></div><div class="sug">${CHAT_SUG.map(q => `<button class="chip" type="button" data-q="${esc(q)}">${esc(q)}</button>`).join("")}</div>`)
-    + CHAT.map(m => `<div class="m ${m.role === "user" ? "u" : "a"}">${m.role === "user" ? esc(m.content) : chatMd(m.content) + (m.note ? `<p class="note" style="margin-top:6px;font-size:12px">${esc(m.note)}</p>` : "")}</div>`).join("") + (CHATBUSY ? `<div class="m a note">답을 찾는 중… 화면과 다른 날짜는 데이터를 새로 읽느라 30초쯤 걸립니다.</div>` : "");
+    + CHAT.map(m => `<div class="m ${m.role === "user" ? "u" : "a"}">${m.role === "user" ? esc(m.content) : chatMd(m.content) + (m.note ? `<p class="note" style="margin-top:6px;font-size:12px">${esc(m.note)}</p>` : "")}</div>`).join("") + (CHATBUSY ? `<div class="m a note">답을 찾는 중… 화면과 다른 날짜는 데이터를 새로 읽어 조금 더 걸립니다.</div>` : "");
   log.querySelectorAll("[data-q]").forEach(b => b.onclick = () => chatSend(b.dataset.q));
   log.scrollTop = log.scrollHeight;
 }
@@ -2199,7 +2199,7 @@ async function chatSend(q) {
   try {
     const r = await fetch("/api/chat", {method: "POST", headers: {"content-type": "application/json"}, body: JSON.stringify({ctx: D ? chatCtx() : "", screen: D ? {a: D.A[0], a2: D.A[1], b: D.B[0], b2: D.B[1]} : params(), rules: RULE, messages: CHAT.filter(m => !m.err).map(m => ({role: m.role, content: m.content}))})}).then(x => x.json());
     const ld = (r.loaded || []).map(x => (x.a[0] === x.a[1] ? md(x.a[0]) : md(x.a[0]) + "~" + md(x.a[1]))).join(", ");
-    CHAT.push(r.error ? {role: "assistant", content: "답하지 못했습니다: " + r.error, err: 1} : {role: "assistant", content: r.answer, note: ld ? ld + " 데이터를 새로 읽어 답했습니다" : ""});
+    CHAT.push(r.error ? {role: "assistant", content: "답하지 못했습니다: " + r.error, err: 1} : {role: "assistant", content: r.answer, note: ld ? ld + " 데이터를 " + ((r.loaded[0] || {}).from === "d1" ? "Cloudflare에서" : "시트에서") + " 새로 읽어 답했습니다" : ""});
   } catch (e) { CHAT.push({role: "assistant", content: "답하지 못했습니다: " + e.message, err: 1}); }
   CHATBUSY = false; chatDraw();
 }
