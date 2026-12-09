@@ -450,9 +450,9 @@ function stops(items, color) {
 function drawSumKpi() {
   const n = D.st.a, o = D.st.b, sa = D.ads.a.spend * D.fa, sb = D.ads.b.spend * D.fb;
   const N = v => Math.round(v).toLocaleString("en-US"), P = v => v.toFixed(2) + "%", U2 = v => "$" + v.toFixed(2), dv = (x, y) => (y ? x / y : 0);
-  const ia = n.uimp || n.imp, ib = o.uimp || o.imp;
+  const ia = n.imp, ib = o.imp;
   const T = [
-    ["매출", n.gmv, o.gmv, usd, 1], ["노출 (unique impression)", ia, ib, N, 1], ["방문자 (unique click)", n.uclk, o.uclk, N, 1],
+    ["매출", n.gmv, o.gmv, usd, 1], ["노출 (impression)", ia, ib, N, 1], ["방문자 (unique click)", n.uclk, o.uclk, N, 1],
     ["CTR (방문자 ÷ 노출)", dv(n.uclk, ia) * 100, dv(o.uclk, ib) * 100, P, 1], ["구매건 (Order)", n.orders, o.orders, N, 1],
     ["평균단가 (AOV)", dv(n.gmv, n.orders), dv(o.gmv, o.orders), U2, 1], ["구매전환율 (CTOR)", dv(n.orders, n.uclk) * 100, dv(o.orders, o.uclk) * 100, P, 1],
     ["GPM (노출 1,000회당 매출)", dv(n.gmv, ia) * 1000, dv(o.gmv, ib) * 1000, U2, 1],
@@ -463,7 +463,7 @@ function drawSumKpi() {
   let st = $("#sumTr"); if (!st) { st = document.createElement("div"); st.id = "sumTr"; $("#sumKpi").after(st); }
   st.innerHTML = `<div class="card" style="margin-top:12px"><div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:8px"><h3 style="margin:0">제품별 지표</h3>
     <input id="sumPq" type="search" placeholder="제품 이름으로 찾기 (비우면 매출 상위 5개)" value="${esc(window.SUMPQ || "")}" style="flex:1;min-width:220px;max-width:360px;padding:7px 10px;border:1px solid var(--line);border-radius:8px;background:transparent;color:inherit;font:inherit"></div>
-    <div id="sumPt" style="overflow:auto"></div><p class="note" style="margin:6px 0 0">큰 숫자는 기준 기간, 아래 작은 숫자는 비교 기간 대비 변화. 전환율 = 주문 ÷ 방문자, ATCR = 장바구니 담기 ÷ 클릭, GPM = 노출 1,000회당 매출. 매장 노출·방문자는 제품별 값을 더한 것이라 같은 사람이 여러 제품을 보면 겹칩니다.</p></div>`;
+    <div id="sumPt" style="overflow:auto"></div><p class="note" style="margin:6px 0 0">큰 숫자는 기준 기간, 아래 작은 숫자는 비교 기간 대비 변화. 전환율 = 주문 ÷ 방문자, ATCR = 장바구니 담기 ÷ 클릭, GPM = 노출 1,000회당 매출. 매장 노출·방문자는 제품별 값을 더한 것입니다 (방문자는 같은 사람이 여러 제품을 보면 겹칩니다).</p></div>`;
   $("#sumPq").oninput = e => { window.SUMPQ = e.target.value; sumProdDraw(); };
   sumProdDraw();
 }
