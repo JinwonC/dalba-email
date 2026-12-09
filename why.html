@@ -638,26 +638,32 @@ function markTags(c) {
   if (k && k.react) h += ` <span class="tag" title="시트 Kill 탭에 ${k.date} KILL, 그 뒤 다시 켠 것으로 적혀 있습니다. 다시 켠 뒤 광고비 ${usd(k.s)} · 매출 ${usd(k.g)}">다시 켬${k.reactDate ? " " + md(k.reactDate) : ""} <span class="note">(KILL ${md(k.date)})</span>${k.s >= 1 ? ` · 이후 ROI ${(k.g / k.s).toFixed(2)}` : ""}</span>`;
   else if (k) h += k.after >= 5 ? ` <span class="tag bad" title="시트 Kill 탭에 ${k.date} 조정으로 적혀 있는데 그 뒤에도 광고비가 나갔습니다">KILL(${md(k.date)}) 뒤에도 광고비 ${usd(k.after)}</span>` : ` <span class="tag" title="시트 Kill 탭 기록">KILL됨 ${md(k.date)}</span>`;
   if (m) { const inSheet = m.t === "kill" ? !!sheetMarks().kill[c.cid] : !!sheetMarks().bst[c.cid];
-    h += ` <span class="tag ${inSheet ? "good" : "warn"}" title="${m.at}에 여기서 체크해 내려받은 소재입니다">${m.t === "kill" ? "KILL" : "부스팅"} 처리 ${md(m.at)} · ${inSheet ? "시트 확인 ✓" : "시트 미기입"}</span>`; }
+    h += ` <span class="tag ${inSheet ? "good" : "warn"}" title="${m.at}에 여기서 체크해 복사한 소재입니다">${m.t === "kill" ? "KILL" : "부스팅"} 처리 ${md(m.at)} · ${inSheet ? "시트 확인 ✓" : "시트 미기입"}</span>`; }
   return h;
 }
 const ck = c => `<input type="checkbox" class="adck" data-cid="${c.cid}" ${ADSEL.has(c.cid) ? "checked" : ""} aria-label="이 소재 선택">`;
-// 체크한 소재의 영상 ID만 한 줄에 하나씩 내려받는다 (.txt) + 클립보드 복사
+// 체크한 소재의 영상 ID만 한 줄에 하나씩 팝업으로 보여주고 복사한다
 function csvOut(kind) {
   const L = [...ADSEL.values()]; if (!L.length) return;
-  // 영상 ID만 한 줄에 하나씩. 파일(.txt)로 내려받고, 동시에 클립보드에도 넣어 시트에 바로 붙일 수 있게 한다
-  const today = new Intl.DateTimeFormat("sv-SE", {timeZone: "Asia/Seoul"}).format(new Date()), txt = L.map(c => c.cid).join("\r\n");
-  try { navigator.clipboard.writeText(L.map(c => c.cid).join("\n")).catch(() => {}); } catch (e) {}
-  const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([txt], {type: "text/plain;charset=utf-8"}));
-  a.download = `${kind === "kill" ? "KILL" : "BOOST"}_${today}_${L.length}.txt`; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500);
-  L.forEach(c => { ADDONE[c.cid] = {t: kind, at: today}; }); saveDone(); ADSEL.clear(); drawCView(); drawAdBar();
+  // 팝업에 영상 ID만 한 줄에 하나씩 보여주고, '복사'를 누르면 클립보드에 넣고 처리함으로 표시한다
+  const today = new Intl.DateTimeFormat("sv-SE", {timeZone: "Asia/Seoul"}).format(new Date()), txt = L.map(c => c.cid).join("\n"), nm = kind === "kill" ? "KILL" : "부스팅";
+  let d = $("#idDlg"); if (!d) { d = document.createElement("dialog"); d.id = "idDlg"; d.className = "dlg"; d.style.cssText = "width:min(420px,calc(100vw - 24px));left:50%;top:50%;right:auto;transform:translate(-50%,-50%);margin:0"; document.body.appendChild(d); }
+  d.innerHTML = `<div class="card" style="display:flex;flex-direction:column;gap:10px"><div class="bar" style="align-items:baseline"><h3 style="margin:0;font-size:16px">${nm} 목록 · 영상 ID ${L.length}개</h3><button class="chip" type="button" id="idX" style="margin-left:auto">닫기</button></div>
+    <textarea id="idTa" readonly rows="${Math.min(16, Math.max(4, L.length))}" style="width:100%;box-sizing:border-box;font:13px/1.6 ui-monospace,Menlo,Consolas,monospace;border:1px solid var(--line);border-radius:8px;padding:8px 10px;background:var(--soft);color:var(--ink);resize:vertical">${txt}</textarea>
+    <div class="bar"><button class="btn" type="button" id="idCp">전체 복사</button><span class="note" id="idMsg">복사하면 이 소재들에 '${nm} 처리' 표시가 붙습니다.</span></div></div>`;
+  const ta = d.querySelector("#idTa"), done = () => { L.forEach(c => { ADDONE[c.cid] = {t: kind, at: today}; }); saveDone(); ADSEL.clear(); drawCView(); drawAdBar(); };
+  d.querySelector("#idX").onclick = () => d.close();
+  d.querySelector("#idCp").onclick = async () => { ta.focus(); ta.select(); let ok = false;
+    try { await navigator.clipboard.writeText(txt); ok = true; } catch (e) { try { ok = document.execCommand("copy"); } catch (e2) {} }
+    d.querySelector("#idMsg").textContent = ok ? `${L.length}개 복사했습니다. 시트에 붙여 넣으세요.` : "자동 복사가 막혔습니다. 칸이 선택돼 있으니 Ctrl+C로 복사하세요."; if (ok) { d.querySelector("#idCp").textContent = "복사됨"; done(); } };
+  d.showModal(); ta.focus(); ta.select();
 }
 // 화면 아래에 뜨는 선택 막대
 function drawAdBar() {
   let el = $("#adbar"); if (!el) { el = document.createElement("div"); el.id = "adbar"; document.body.appendChild(el); }
   const n = ADSEL.size; el.hidden = !n || TAB !== "cre"; if (el.hidden) return;
   const marked = [...ADSEL.keys()].filter(k => ADDONE[k]).length;
-  el.innerHTML = `<b>${n}개 선택</b><button class="btn" type="button" data-ab="kill">KILL 목록 내려받기</button><button class="btn" type="button" data-ab="boost">부스팅 목록 내려받기</button><span class="note" style="color:inherit;opacity:.75">영상 ID만 한 줄씩 · 클립보드에도 복사됨</span><button class="chip" type="button" data-ab="copy">ID 복사</button>${marked ? `<button class="chip" type="button" data-ab="unmark">처리 표시 지우기 (${marked})</button>` : ""}<button class="chip" type="button" data-ab="clear">선택 해제</button>`;
+  el.innerHTML = `<b>${n}개 선택</b><button class="btn" type="button" data-ab="kill">KILL 목록 복사</button><button class="btn" type="button" data-ab="boost">부스팅 목록 복사</button><button class="chip" type="button" data-ab="copy">ID 복사</button>${marked ? `<button class="chip" type="button" data-ab="unmark">처리 표시 지우기 (${marked})</button>` : ""}<button class="chip" type="button" data-ab="clear">선택 해제</button>`;
   el.querySelectorAll("[data-ab]").forEach(b => b.onclick = async () => { const k = b.dataset.ab;
     if (k === "kill" || k === "boost") csvOut(k);
     else if (k === "copy") { try { await navigator.clipboard.writeText([...ADSEL.keys()].join("\n")); b.textContent = "복사됨"; } catch (e) { b.textContent = "복사 실패"; } }
@@ -1455,7 +1461,7 @@ function drawAdProd() {
     <div class="fg"><span class="ft">소재 나이<small>포스팅 1주 이내</small></span><div class="pchips">${fb("new", "신규")}</div></div>
     <div class="fg sheet"><span class="ft">시트 기록<small>Kill · Creative Boost 탭</small></span><div class="pchips">${fb("bon", "부스트 중", "", "시트 Creative Boost 탭에 지금 돌고 있다고 적힌 소재")}${fb("killed", "KILL됨", "", "시트 Kill 탭에 적힌 소재")}${cnt("react") ? fb("react", "다시 켬", "", "KILL 뒤 다시 켰다고 시트 Reactivate 칸에 적힌 소재") : ""}</div></div></div>`;
   const nLeak = cnt("leak"), sLeak = act.filter(F.leak).reduce((s2, c) => s2 + killInfo(c).after, 0), nMine = cnt("mine");
-  const FX = (nLeak || nMine || ADF === "leak" || ADF === "mine") ? `<div class="bar" style="gap:8px">${nLeak || ADF === "leak" ? `<button class="chip fchip alert" type="button" data-adf="${ADF === "leak" ? "all" : "leak"}" aria-pressed="${ADF === "leak"}">⚠ KILL로 적혀 있는데 그 뒤에도 광고비가 나간 소재 <b>${nLeak}개</b> · ${usd(sLeak)} ${ADF === "leak" ? "· 전체로 돌아가기" : "· 보기"}</button><span class="note">일부러 다시 켠 소재면 시트 Kill 탭의 Reactivate 칸에 적어 주세요. 그러면 '다시 켬'으로 바뀝니다.</span>` : ""}${nMine || ADF === "mine" ? `<button class="chip fchip" type="button" data-adf="${ADF === "mine" ? "all" : "mine"}" aria-pressed="${ADF === "mine"}" style="margin-left:auto">내가 내려받아 처리한 소재 <b>${nMine}개</b></button>` : ""}</div>` : "";
+  const FX = (nLeak || nMine || ADF === "leak" || ADF === "mine") ? `<div class="bar" style="gap:8px">${nLeak || ADF === "leak" ? `<button class="chip fchip alert" type="button" data-adf="${ADF === "leak" ? "all" : "leak"}" aria-pressed="${ADF === "leak"}">⚠ KILL로 적혀 있는데 그 뒤에도 광고비가 나간 소재 <b>${nLeak}개</b> · ${usd(sLeak)} ${ADF === "leak" ? "· 전체로 돌아가기" : "· 보기"}</button><span class="note">일부러 다시 켠 소재면 시트 Kill 탭의 Reactivate 칸에 적어 주세요. 그러면 '다시 켬'으로 바뀝니다.</span>` : ""}${nMine || ADF === "mine" ? `<button class="chip fchip" type="button" data-adf="${ADF === "mine" ? "all" : "mine"}" aria-pressed="${ADF === "mine"}" style="margin-left:auto">내가 복사해 처리한 소재 <b>${nMine}개</b></button>` : ""}</div>` : "";
   if (!F[ADF]) ADF = "all";
   const KEY = {grade: c => (grade(c) in GO ? GO[grade(c)] : 9), label: c => c.label.toLowerCase(), posted: c => c.posted || "", s7: c => c.s7, g7: c => c.g7, roi: c => c.s7 >= 1 ? c.g7 / c.s7 : (c.g7 > 0 ? 1e9 : -1), sa: c => c.sa, ga: c => c.ga, dg: c => c.dg};
   const kf = KEY[ADS.k] || KEY.s7, rowsL = act.filter(F[ADF]).sort((a, b) => { const x = kf(a), y = kf(b); return (x < y ? -1 : x > y ? 1 : 0) * ADS.d || b.s7 - a.s7; });
