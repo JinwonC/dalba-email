@@ -21,6 +21,9 @@
     "api/sheet.js": {
       "maxDuration": 30
     },
+    "api/chat.js": {
+      "maxDuration": 60
+    },
     "api/paid.js": {
       "maxDuration": 60
     },
