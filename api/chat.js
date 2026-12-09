@@ -42,7 +42,7 @@ function digest(R, rule) {
   const T = R.trend || {}, trend = {}; for (const k in T) trend[k] = k === "dates" ? T[k] : T[k].map(Math.round);
   const live = L => (L || []).map(x => ({ date: x.date, title: x.title, start: x.start, minutes: x.minutes, gmv: r2(x.gmv), orders: x.orders, viewers: x.viewers, clicks: x.clicks, impr: x.impr }));
   const BL = R.brandLive || {};
-  return { 기준기간a: A, 비교기간b: B, 기간일수: R.periods.days, 값: "기간 합계", 광고데이터날짜: R.sparkDates, store: { a: rObj(R.store.a), b: rObj(R.store.b) }, ads: { a: rObj(R.ads.a), b: rObj(R.ads.b) }, trend,
+  return { ...(R.source && R.source.splitEst ? { 주의: "제품별 sl·sv·pc(셀러 채널) 값은 " + R.source.splitEst.join(", ") + " 에 한해 추정치다. 답할 때 추정이라고 밝힌다" } : {}), 기준기간a: A, 비교기간b: B, 기간일수: R.periods.days, 값: "기간 합계", 광고데이터날짜: R.sparkDates, store: { a: rObj(R.store.a), b: rObj(R.store.b) }, ads: { a: rObj(R.ads.a), b: rObj(R.ads.b) }, trend,
     rules: { ...rule, 설명: RULE_NOTE }, products, creatives, 소재전체수: (R.creatives || []).length,
     troi: (R.troi || []).slice(-40), boosts: (R.boosts || []).filter(b => b.end >= lo).map(b => ({ start: b.start, end: b.end, camp: b.camp, cid: b.cid, by: b.creator || undefined, budget: b.budget || undefined })),
     kills: kc, brandLive: { a: live(BL.a), b: live(BL.b) },

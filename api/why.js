@@ -166,6 +166,7 @@ module.exports = async (req, res) => {
     const useS = !!(sales && !sales.error && Object.keys(sales.pd).length);
     // D1에 있는 날짜는 전부 D1 값으로 넣는다 (d1Day). 시트 값은 D1에 없는 날짜에만 쓴다.
     const d1Day = useS ? splitSales(sales, {}) : {};
+    const estDates = Object.keys(d1Day).filter(k => !d1Day[k]._real && per(k)).sort(); // 유입별 실제 값이 없어 제품별 셀러 채널을 추정한 날
     // 시트의 그 날 합계가 D1과 맞는지 (0.5% 이내). 맞는 날만 시트의 브랜드 라이브 제품 지표(주문·노출 등)를 붙인다.
     const sheetOK = {}; for (const k in d1Day) { let d = 0, h = 0; for (const id in d1Day[k]) d += d1Day[k][id].gmv; for (const id in hint[k] || {}) h += hint[k][id].gmv; sheetOK[k] = !!hint[k] && Math.abs(h - d) <= d * 0.005 + 1; }
     const afOf = () => null;
@@ -374,7 +375,7 @@ module.exports = async (req, res) => {
       creatives, troi, boosts, kills, firstSales: cviews.firstSales, posters: cviews.posters, ...(cvErr ? { creatorViewsError: cvErr } : {}),
       brandLive: { a: blive.a, b: blive.b, lastBeforeA: lastPrev, daily: bday },
       afLive: creators,
-      source: { main: MAIN, ads: ADS, adsFrom: useD1 ? "d1" : "sheet", ...(adsWhy ? { adsNote: adsWhy } : {}), salesFrom: useS ? "d1" : "sheet", ...(salesWhy ? { salesNote: salesWhy } : {}), ...(sheetDates.length ? { sheetDates } : {}), ordersFrom: useO ? "d1" : "sheet", ...(ordWhy ? { ordersNote: ordWhy } : {}), liveFrom: "sheet", tabs: Object.fromEntries(Object.entries(T).map(([k, v]) => [k, v ? v.title : null])) }
+      source: { main: MAIN, ads: ADS, adsFrom: useD1 ? "d1" : "sheet", ...(adsWhy ? { adsNote: adsWhy } : {}), salesFrom: useS ? "d1" : "sheet", ...(salesWhy ? { salesNote: salesWhy } : {}), ...(sheetDates.length ? { sheetDates } : {}), ...(estDates.length ? { splitEst: estDates } : {}), ordersFrom: useO ? "d1" : "sheet", ...(ordWhy ? { ordersNote: ordWhy } : {}), liveFrom: "sheet", tabs: Object.fromEntries(Object.entries(T).map(([k, v]) => [k, v ? v.title : null])) }
     };
     MEM[ck] = { ts: Date.now(), val: out };
     send(res, out);
@@ -420,11 +421,12 @@ async function salesFromD1(lo30, hi) {
   const chunk = n => { const out = []; for (let k = lo30; k <= hi; k = addDays(k, n)) { const e = addDays(k, n - 1); out.push([k, e > hi ? hi : e]); } return out; };
   const all = async (ds, n) => (await Promise.all(chunk(n).map(([f, t]) => d1Rows(ds, f, t)))).flat();
   const namesP = NAME_MEM && Date.now() - NAME_MEM.ts < 3600000 ? Promise.resolve(NAME_MEM.m) : d1("products").then(j => { const m = {}; for (const r of j.rows || []) m[r.product_id] = r.name; NAME_MEM = { ts: Date.now(), m }; return m; }).catch(() => ({}));
-  const [pdR, pcR, shR, names, psR] = await Promise.all([all("product_daily", 16), all("product_channel_daily", 8), d1Rows("shop_daily", lo30, hi), namesP, all("product_source_daily", 4).catch(() => [])]);
+  const [pdR, pcR, shR, names, psR] = await Promise.all([all("product_daily", 16), all("product_channel_daily", 8), d1Rows("shop_daily", lo30, hi), namesP, all("product_source_daily", 4).catch(() => all("product_source_daily", 4)).catch(() => null)]);
   const out = { pd: {}, pc: {}, ps: {}, shop: {}, names };
   // product_source_daily: 셀러 센터 제품 분석과 같은 유입별 실제 값 (12/6 시트 대조: 채널별 전부 일치). [매출, 노출, 순방문, 구매자]
   const src = (o, g) => { o = o || {}; return [amt(o[g]), num(o.product_impressions), num(o.unique_clicks), num(o.estimated_customers)]; };
-  for (const r of psR) { const d = parse(r), k = r.date, t = d.total_performance; if (!k || !d.id || !t) continue;
+  if (!psR) out.psErr = true; // 두 번 다 실패 → 추정으로 계산하고 source.splitEst 로 알린다
+  for (const r of psR || []) { const d = parse(r), k = r.date, t = d.total_performance; if (!k || !d.id || !t) continue;
     (out.ps[k] = out.ps[k] || {})[String(d.id)] = { gmv: amt(t.gmv), orders: num(t.orders), items: num(t.items_sold), imp: num(t.product_impressions), clk: num(t.product_clicks), uclk: num(t.unique_clicks),
       sl: src(d.seller_live_performance, "attributed_gmv"), sv: src(d.seller_video_performance, "attributed_gmv"), pc: src(d.seller_product_card_performance, "attributed_gmv"),
       cl: src(d.affiliate_live_performance, "live_attributed_gmv"), cv: src(d.affiliate_video_performance, "attributed_video_gmv") }; }
