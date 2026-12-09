@@ -154,6 +154,13 @@ section[data-panel]{display:flex;flex-direction:column;gap:12px}
 @media (prefers-reduced-motion: reduce){.stop::after{animation:none}}
 :root{--warn:#b87300} @media (prefers-color-scheme: dark){:root:not([data-theme="light"]){--warn:#f0b44a}} :root[data-theme="dark"]{--warn:#f0b44a}
 .tag.warn{border-color:var(--warn);color:var(--warn)}
+.achip{font:inherit;font-size:12px;font-weight:600;line-height:1.5;padding:1px 8px;border-radius:999px;border:1px solid var(--line);background:var(--surface);color:var(--ink);cursor:pointer;white-space:nowrap;margin:1px 4px 1px 0;display:inline-block}
+.achip.k{border-color:var(--down);color:var(--down)} .achip.b{border-color:var(--up);color:var(--up)} .achip.t{border-color:var(--warn);color:var(--warn)} .achip.e{color:var(--muted)}
+.actt{width:100%;border-collapse:collapse;font-size:13px;min-width:760px} .actt th{font-size:11.5px;font-weight:600;color:var(--muted);text-align:left;padding:6px 8px;border-bottom:1px solid var(--line);white-space:nowrap}
+.actt td{padding:7px 8px;border-bottom:1px solid var(--line);vertical-align:middle} .actt .n{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums} .actt small{display:block;font-size:11px;color:var(--muted);font-weight:400}
+.actt tr.base td{background:var(--accent-fill)} .actt tr.open td{background:var(--bg)} .actt td.ac{min-width:150px}
+.actd{margin:0 0 10px} .actd .g{display:flex;gap:10px;padding:4px 0;font-size:12.5px;align-items:baseline} .actd .p{flex:0 0 190px;font-weight:600;white-space:nowrap} .actd em{font-style:normal;color:var(--muted);font-weight:400}
+.actd .l{display:flex;flex-wrap:wrap;gap:4px 12px}
 .guide{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:8px}
 .guide .g{border:1px solid var(--line);border-radius:10px;padding:8px 10px;background:var(--soft);display:flex;flex-direction:column;gap:3px;min-width:0}
 .guide .tag{font-size:13px;font-weight:700;padding:1px 9px;margin:0;align-self:flex-start}
@@ -1262,6 +1269,83 @@ function incrChart(L, name) {
     ${bars.length + lines.length + (on("cnt") ? 1 : 0) ? `<div style="overflow-x:auto;margin-top:8px;direction:rtl"><svg viewBox="0 0 ${W} ${H}" width="100%" style="min-width:820px;display:block;direction:ltr" role="img" aria-label="최근 14일 일별 광고 지표">${h}</svg></div>` : `<p class="note" style="margin:10px 0 0">위에서 지표를 하나 이상 골라 주세요.</p>`}
     <p class="note" style="margin:4px 0 0">증분 ROAS = 전날 대비 매출 증감 ÷ 광고비 증감. 광고비와 매출이 반대로 움직이면 음수라 0선 아래로 내려갑니다. 광고비 변화가 $20 미만인 날은 계산하지 않아 선이 끊깁니다. 숫자 색은 좋음(초록)·나쁨(빨강)입니다. 색칠된 칸은 보는 날, 점선 칸은 비교한 날입니다.</p></div>`;
 }
+// ---------------- 액션 일지: 시트에 적힌 조정(KILL · Creative Boost · 목표 ROI)을 날짜·제품별로 묶어, 다음 날 광고비·매출 변화와 나란히 본다
+// 시트의 캠페인 약칭 → 소재 데이터의 캠페인 이름 (공백·괄호를 뺀 글자로 비교)
+const CAMP_ALIAS = {"퍼스트": "First(100)", "퍼스트6종": "First(100) 3번들", "퍼스트5종": "First(100) 3번들", "퍼스트3번들": "First(100) 3번들", "톤업선크림": "톤업선크림 (단품)", "톤업번들": "톤업 선크림 5번들", "톤업선크림번들": "톤업 선크림 5번들", "톤업선크림5종": "톤업 선크림 5번들", "비타5종": "비타라인 5종", "다이어트젤리": "비거너리 다이어트 젤리"};
+const normCamp = s => String(s || "").replace(/[\s()]/g, "").toLowerCase();
+function campPid(camp) {
+  if (!D._campPid) { const m = {}; D.cre.forEach(c => { const k = normCamp(c.camp); if (k && c.pid && !m[k]) m[k] = c.pid; }); D._campPid = m; }
+  const k = normCamp(camp); return D._campPid[k] || D._campPid[normCamp(CAMP_ALIAS[k])] || "";
+}
+function actions() {
+  if (D._acts) return D._acts;
+  const by = {}; D.cre.forEach(c => { if (c.creator && !by[c.cid]) by[c.cid] = c.creator; });
+  const lab = cid => by[cid] ? "@" + by[cid] : "…" + String(cid).slice(-6), out = [];
+  const add = (date, type, pid, camp, x) => { if (date) out.push({date, type, pid, pname: pid ? adName(pid) : camp || "기타", ...x}); };
+  (D.raw.kills || []).forEach(k => { const pid = campPid(k.camp);
+    add(k.date, "kill", pid, k.camp, {cid: k.cid, label: lab(k.cid)});
+    if (k.reactDate && k.reactDate >= k.date) add(k.reactDate, "react", pid, k.camp, {cid: k.cid, label: lab(k.cid)}); });
+  (D.raw.boosts || []).forEach(b => { const pid = campPid(b.camp) || b.pid || "", x = {cid: b.cid, label: lab(b.cid), budget: b.budget || 0, from: b.start, last: addD(b.end, -1)};
+    add(b.start, "bon", pid, b.camp, x); add(b.end, "boff", pid, b.camp, x); });
+  (D.raw.troi || []).forEach(t => add(t.date, "troi", campPid(t.product), t.product, {from: t.from, to: t.to}));
+  return D._acts = out;
+}
+const ACT_T = [["kill", "KILL", "k"], ["bon", "부스트 시작", "b"], ["boff", "부스트 종료", "e"], ["troi", "목표 ROI", "t"], ["react", "다시 켬", "e"]];
+const actsOn = (date, pid) => actions().filter(a => a.date === date && (!pid || a.pid === pid));
+// 하루치 액션을 칩 몇 개로. 누르면 그날 상세가 펼쳐진다
+function actChips(L, date, one) {
+  if (!L.length) return `<span class="note">-</span>`;
+  return ACT_T.map(([k, t, c]) => { const A = L.filter(a => a.type === k); if (!A.length) return "";
+    const byP = {}; A.forEach(a => byP[a.pname] = (byP[a.pname] || 0) + 1);
+    let txt = `${t} ${A.length}${k === "troi" ? "건" : "개"}`, tip = "";
+    if (k === "troi") { if (A.length === 1 || one) txt = `목표 ROI ${A.map(a => `${a.from}→${a.to}`).join(", ")}`; tip = A.map(a => `${a.pname} ${a.from} → ${a.to}`).join("<br>"); }
+    else { if (k === "bon") txt += ` · $${A.reduce((s2, a) => s2 + a.budget, 0)}/일`;
+      tip = one ? A.slice(0, 12).map(a => a.label + (k === "bon" ? ` $${a.budget}/일` : "")).join("<br>") + (A.length > 12 ? `<br>… 외 ${A.length - 12}개` : "") : Object.entries(byP).sort((x, y) => y[1] - x[1]).map(([n, v]) => `${n} ${v}개`).join("<br>"); }
+    return `<button class="achip ${c}" type="button" data-actd="${date}" data-tip="<b>${md(date)} ${t}</b><br>${tip}<br><i>누르면 목록</i>">${txt}</button>`; }).join("");
+}
+let ACTD = "";
+function actDetail(date, pid) {
+  const L = actsOn(date, pid); if (!L.length) return "";
+  return ACT_T.map(([k, t, c]) => { const A = L.filter(a => a.type === k); if (!A.length) return "";
+    const g = {}; A.forEach(a => (g[a.pname] = g[a.pname] || []).push(a));
+    return `<div class="actd"><b class="achip ${c}" style="cursor:default">${t} ${A.length}${k === "troi" ? "건" : "개"}</b>${k === "troi" ? "" : copyBtn(A.map(a => a.cid).join("\n"), `ID ${A.length}개 복사`)}
+      ${Object.entries(g).sort((x, y) => y[1].length - x[1].length).map(([n, X]) => `<div class="g"><span class="p">${n}${k === "troi" ? "" : ` <em>${X.length}개</em>`}</span><span class="l">${k === "troi" ? X.map(a => `${a.from} → ${a.to}`).join(", ") : X.slice(0, 40).map(a => `<span title="${a.cid}">${a.label}${k === "bon" || k === "boff" ? ` <em>$${a.budget}/일 · ${md(a.from)}~${md(a.last)}</em>` : ""}</span>`).join("") + (X.length > 40 ? `<span class="note">… 외 ${X.length - 40}개</span>` : "")}</span></div>`).join("")}</div>`; }).join("");
+}
+function actLog(L, name) {
+  const DT = D.raw.sparkDates || [], n = DT.length; if (n < 3) return "";
+  const pid = ADP || "", E = D.A[1], P = addD(E, -1);
+  const S = DT.map((_, i) => L.reduce((x, c) => x + (c.spark.spend[i] || 0), 0)), G = DT.map((_, i) => L.reduce((x, c) => x + (c.spark.gmv[i] || 0), 0));
+  const day = k => { const i = DT.indexOf(k); if (i < 1) return null; const dS = S[i] - S[i - 1], dG = G[i] - G[i - 1];
+    return {dS, dG, s: S[i], g: G[i], roi: S[i] >= 1 ? G[i] / S[i] : null, roi0: S[i - 1] >= 1 ? G[i - 1] / S[i - 1] : null, q: incr(dS, dG)}; };
+  const last = DT[n - 1], mxA = actions().filter(a => (!pid || a.pid === pid) && a.date > last && a.date <= addD(last, 7)).reduce((m, a) => a.date > m ? a.date : m, last);
+  const dates = DT.slice(1); for (let k = addD(last, 1); k <= mxA; k = addD(k, 1)) dates.push(k);
+  const qc = q => q.c === "warnc" ? ' style="color:var(--warn)"' : ` class="${q.c}"`;
+  const rows = dates.slice().reverse().map(k => { const d = day(k), base = k === E, prev = addD(k, -1);
+    const r = `<tr class="${base ? "base" : ""}"><td><b>${md(k)}</b>(${DOW(k)})${base ? ' <span class="tag">보는 날</span>' : ""}</td>
+      <td class="ac">${actChips(actsOn(prev, pid), prev, !!pid)}</td>
+      ${d ? `<td class="n"><b class="${cls(d.dS)}">${sd(d.dS)}</b><small>${usd(d.s)}</small></td><td class="n"><b class="${cls(d.dG)}">${sd(d.dG)}</b><small>${usd(d.g)}</small></td>
+      <td class="n" data-tip="${d.q.why}"><b${qc(d.q)}>${d.q.t}</b></td><td class="n">${d.roi == null ? "-" : d.roi.toFixed(2)}<small>${d.roi0 == null ? "" : "전날 " + d.roi0.toFixed(2)}</small></td>` : `<td class="n note" colspan="4">아직 데이터 없음</td>`}
+      <td class="ac">${actChips(actsOn(k, pid), k, !!pid)}</td></tr>`;
+    return r + (ACTD === k ? `<tr class="open"><td colspan="7"><div class="note" style="margin-bottom:6px"><b>${md(k)}(${DOW(k)})에 한 액션</b> · 시트 기록 기준</div>${actDetail(k, pid)}</td></tr>` : ""); });
+  // 맨 위 한 줄: 전날 한 일 → 보는 날 결과
+  const dE = day(E), aP = actsOn(P, pid);
+  const head = `<div class="say" style="font-size:14.5px"><b>전날 ${md(P)}(${DOW(P)})에 한 액션</b> ${aP.length ? actChips(aP, P, !!pid) : `<span class="note">시트에 적힌 것이 없습니다</span>`}${dE ? ` <span style="white-space:nowrap">→ <b>${md(E)}</b> 광고비 <b class="num ${cls(dE.dS)}">${sd(dE.dS)}</b> · 매출 <b class="num ${cls(dE.dG)}">${sd(dE.dG)}</b> · 증분 ROAS <b class="num"${qc(dE.q).replace('class="', 'class="num ')}>${dE.q.t}</b> · ROI ${dE.roi0 == null ? "-" : dE.roi0.toFixed(2)} → ${dE.roi == null ? "-" : dE.roi.toFixed(2)}</span>` : ""}</div>`;
+  // 전체 화면: 제품별로 전날 액션과 결과
+  let prod = "";
+  if (!pid) { const iE = DT.indexOf(E);
+    const R = adGroups().map(x => { const LL = D.cre.filter(c => (c.pid || "-") === x.pid), sm = (key, i) => LL.reduce((v, c) => v + (c.spark[key][i] || 0), 0);
+      if (iE < 1) return null; const s1 = sm("spend", iE), s0 = sm("spend", iE - 1), g1 = sm("gmv", iE), g0 = sm("gmv", iE - 1);
+      return {x, aP: actsOn(P, x.pid), aE: actsOn(E, x.pid), dS: s1 - s0, dG: g1 - g0, r1: s1 >= 1 ? g1 / s1 : null, r0: s0 >= 1 ? g0 / s0 : null, q: incr(s1 - s0, g1 - g0)}; })
+      .filter(r => r && (r.aP.length || r.aE.length || Math.abs(r.dS) >= 20)).sort((a, b) => (b.aP.length ? 1 : 0) - (a.aP.length ? 1 : 0) || Math.abs(b.dS) - Math.abs(a.dS));
+    if (R.length) prod = `<h4 style="margin:14px 0 6px;font-size:14px">제품별: 전날 액션과 ${md(E)} 결과 <span class="note" style="font-weight:400">· 액션이 있었거나 광고비가 $20 넘게 움직인 제품 · 줄을 누르면 그 제품만 봅니다</span></h4>
+      <div style="overflow-x:auto"><table class="actt"><tr><th>제품</th><th>전날 ${md(P)}에 한 액션</th><th class="n">광고비 증감</th><th class="n">매출 증감</th><th class="n">증분 ROAS</th><th class="n">ROI</th><th>${md(E)}에 한 액션</th></tr>
+      ${R.map(r => `<tr data-actp="${r.x.pid}" style="cursor:pointer"><td><b>${r.x.name}</b></td><td class="ac">${actChips(r.aP, P, true)}</td><td class="n"><b class="${cls(r.dS)}">${sd(r.dS)}</b></td><td class="n"><b class="${cls(r.dG)}">${sd(r.dG)}</b></td><td class="n" data-tip="${r.q.why}"><b${qc(r.q)}>${r.q.t}</b></td><td class="n">${r.r1 == null ? "-" : r.r1.toFixed(2)}<small>${r.r0 == null ? "" : "전날 " + r.r0.toFixed(2)}</small></td><td class="ac">${actChips(r.aE, E, true)}</td></tr>`).join("")}</table></div>`; }
+  return `<div class="box" style="margin-top:12px"><h4 style="margin:0 0 8px;font-size:15px">액션 일지 <span class="note" style="font-weight:400">· ${name || "전체 제품"} · 전날 무엇을 만졌고, 다음 날 숫자가 어떻게 움직였나</span></h4>
+    ${head}${prod}
+    <h4 style="margin:14px 0 6px;font-size:14px">날짜별 <span class="note" style="font-weight:400">· 증감은 모두 전날 대비 · 액션을 누르면 소재 목록이 펼쳐집니다</span></h4>
+    <div style="overflow-x:auto"><table class="actt"><tr><th>날짜</th><th>전날 한 액션 (원인)</th><th class="n">광고비 증감</th><th class="n">매출 증감</th><th class="n">증분 ROAS</th><th class="n">ROI</th><th>이날 한 액션</th></tr>${rows.join("")}</table></div>
+    <p class="note" style="margin:6px 0 0">액션은 광고 시트의 Kill 탭(조정 일자), Creative Boost 탭(조정일·End Date), TROI 변동 내역에 적힌 것만 보입니다. 시트에 안 적은 조정(예산 변경 등)은 여기 나오지 않습니다. 부스트 종료는 End Date 날짜에 표시합니다.</p></div>`;
+}
 function todoCard(kind, list, pref, showProd) {
   const [title, verb, desc, val, unit] = TODO()[kind];
   const sum = list.reduce((s2, c) => s2 + val(c), 0), top = list.slice(0, 30);
@@ -1300,11 +1384,14 @@ function drawAdTop() {
       <div class="mix">${GC().map(([k, t, c]) => M[k].s > 0 ? `<i data-tip="${t}<br>광고비 ${usd(M[k].s)} (${Math.round(M[k].s / sa * 100)}%) · 소재 ${M[k].n}개" style="width:${(M[k].s / sa * 100).toFixed(1)}%;background:var(${c})"></i>` : "").join("")}</div>
       <div class="mixl">${GC().map(([k, t, c, d]) => `<div><i style="background:var(${c})"></i><b>${t}</b> <b class="num">${usd(M[k].s)}</b> <span class="note">${sa ? Math.round(M[k].s / sa * 100) : 0}% · ${M[k].n}개</span><small>${d}</small></div>`).join("")}</div>
     </div></div>
+    ${actLog(L, name)}
     <div class="box" style="margin-top:12px;padding:10px 14px">${ruleBox()}</div>
     <div class="todo" style="margin-top:12px">${todoCard("kill", kill, "ak-", !ADP)}${todoCard("boost", bst, "ab-", !ADP)}${todoCard("watch", wat, "aw-", !ADP)}</div>`;
   const T = $("#adtop"); bindCopy(T); bindMore(T); bindTips(T); bindRule(T); bindCk(T);
   T.querySelectorAll("[data-open]").forEach(b => b.onclick = () => openDetail(b.dataset.open));
   T.querySelectorAll("[data-adp]").forEach(b => b.onclick = () => { ADP = b.dataset.adp; drawCView(); });
+  T.querySelectorAll("[data-actp]").forEach(r => r.onclick = () => { ADP = r.dataset.actp; ACTD = ""; drawCView(); });
+  T.querySelectorAll("[data-actd]").forEach(b => b.onclick = ev => { ev.stopPropagation(); const k = b.dataset.actd; ACTD = ACTD === k ? "" : k; const y = window.scrollY; drawAdTop(); window.scrollTo(0, y); });
   T.querySelectorAll("[data-adm]").forEach(b => b.onclick = () => { const k = b.dataset.adm; ADM.has(k) ? ADM.delete(k) : ADM.add(k);
     try { localStorage.setItem("adMetrics2", JSON.stringify([...ADM])); } catch (e) {}
     drawAdTop(); });
