@@ -384,7 +384,8 @@ module.exports = async (req, res) => {
         e.sessions++; e.minutes += v.minutes; e.gmv += v.gmv; e.items += v.items; e.viewers += v.viewers; e.clicks += v.clicks; };
       for (const x of liveD.rows) if (!brandH.has(x.h)) put(x.date, x.h, x);
       if (aliveSpan) { const AH = mbv(rangesMain.aliveH)[0] || [], ai = n => colIndex(AH, n), ac = { h: ai("Handle"), start: ai("Start time"), dur: ai("LIVE duration"), gmv: ai("LIVE-attributed GMV"), items: ai("LIVE-attributed items sold"), viewers: ai("Viewers"), clicks: ai("LIVE product clicks") };
-        for (const r of mbv(rangesMain.alive)) { const k = dkey(r[ac.start]), h = String(r[ac.h] || "").trim().toLowerCase(); if (!k || !h || liveDays[k]) continue;
+        for (const r of mbv(rangesMain.alive)) { const k = dkey(r[ac.start]), h = String(r[ac.h] || "").trim().toLowerCase(); if (!k || !h) continue;
+          if (liveDays[k]) { const p = per(k), e = p && afl[p][h]; if (e) { e.viewers += num(r[ac.viewers]); e.clicks += num(r[ac.clicks]); } continue; } // 제휴 라이브의 시청자·클릭은 API에 없다 → 시트 값
           put(k, h, { minutes: mins(r[ac.dur]), gmv: num(r[ac.gmv]), items: num(r[ac.items]), viewers: num(r[ac.viewers]), clicks: num(r[ac.clicks]) }); } }
     }
     const liveSheetDates = [...new Set([...sheetSess.map(s => s.date)].filter(k => per(k) && !liveDays[k]))].sort();
