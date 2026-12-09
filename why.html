@@ -456,7 +456,9 @@ function drawSumKpi() {
     return `<div><div class="t">${t}${D.norm && /매출|주문|광고비/.test(t) ? " (하루 평균)" : ""}</div><div class="v">${f(a)}</div><div class="s">비교 ${f(b)} · <span class="${good ? (Math.abs(p || 0) < 0.05 ? "muted" : p > 0 ? "up" : "down") : ""}">${p == null ? "-" : (p >= 0 ? "+" : "") + p.toFixed(1) + "%"}</span></div></div>`; }).join("");
   // 매장 노출·방문이 어느 채널에서 나왔는지 (요약 숫자 바로 아래)
   let st = $("#sumTr"); if (!st) { st = document.createElement("div"); st.id = "sumTr"; $("#sumKpi").after(st); }
-  const th = trSrc(D.raw.traffic, "매장 노출이 나온 곳"); st.innerHTML = th ? `<div class="card" style="margin-top:12px;overflow:auto">${th}<p class="note" style="margin:6px 0 0">TikTok API의 콘텐츠 유형별 상품 노출과 순방문입니다. 같은 사람이 두 채널로 들어오면 채널마다 한 번씩 잡힙니다.</p></div>` : "";
+  const th = trSrc(D.raw.traffic, "매장 노출이 나온 곳"); const pt = prodTrTable();
+  st.innerHTML = th ? `<div class="card" style="margin-top:12px;overflow:auto">${th}<p class="note" style="margin:6px 0 0">TikTok API의 콘텐츠 유형별 상품 노출과 순방문입니다. 같은 사람이 두 채널로 들어오면 채널마다 한 번씩 잡힙니다.</p>${pt}</div>` : "";
+  bindMore(st);
 }
 // 기간을 사람이 읽는 말로: 하루면 "11/16(월)", 여러 날이면 "11/2~11/8"
 const perLabel = P => P[0] === P[1] ? `${md(P[0])}(${DOW(P[0])})` : `${md(P[0])}~${md(P[1])}`;
@@ -977,6 +979,19 @@ function trSrc(T, title) {
   const N = v => Math.round(v).toLocaleString(), pc = (v, t) => (t ? Math.round(v / t * 100) + "%" : "-");
   return `<table><tr><th>${title}</th><th class="n">노출 (비교 → 기준)</th><th class="n">비중</th><th class="n">방문</th><th class="n">방문률</th></tr>${CHS.map(([c, nm]) => { const ia = g("a", c, "imp"), ib = g("b", c, "imp"), ua = g("a", c, "uv"), ub = g("b", c, "uv");
     return `<tr><td>${nm}</td><td class="n">${N(ib * f("b"))} → ${N(ia * f("a"))}</td><td class="n">${pc(ib, tot("b"))} → ${pc(ia, tot("a"))}</td><td class="n">${N(ub * f("b"))} → ${N(ua * f("a"))}</td><td class="n">${ib ? (ub / ib * 100).toFixed(1) : "-"}% → ${ia ? (ua / ia * 100).toFixed(1) : "-"}%</td></tr>`; }).join("")}</table>`;
+}
+// 제품별 노출 경로: 제품마다 노출이 영상·라이브·상품카드 중 어디서 나왔는지 (기준 기간 값, 괄호는 비교 기간 대비 증감)
+function prodTrTable() {
+  const CHS = ["video", "live", "card"], g = (p, s, c, k) => (((p.tr || {})[s] || {})[c] || {})[k] || 0;
+  const tot = (p, s) => CHS.reduce((x, c) => x + g(p, s, c, "imp"), 0) * (s === "a" ? D.fa : D.fb);
+  const L = D.prods.filter(p => p.tr && tot(p, "a") + tot(p, "b") > 0).sort((x, y) => tot(y, "a") - tot(x, "a")); if (!L.length) return "";
+  const N = v => Math.round(v).toLocaleString(), dl = (n, o) => { const d = n - o; return Math.abs(d) < 1 ? "" : ` <span class="${d > 0 ? "up" : "down"}" style="font-size:12px">${d > 0 ? "+" : "-"}${N(Math.abs(d))}</span>`; };
+  const rows = L.map(p => { const ta = tot(p, "a"), tb = tot(p, "b");
+    return `<tr><td>${esc(p.name)}</td><td class="n"><b>${N(ta)}</b>${dl(ta, tb)}</td>${CHS.map(c => { const va = g(p, "a", c, "imp") * D.fa, vb = g(p, "b", c, "imp") * D.fb;
+      return `<td class="n">${N(va)} <span class="muted" style="font-size:12px">${ta ? Math.round(va / ta * 100) : 0}%</span>${dl(va, vb)}</td>`; }).join("")}</tr>`; });
+  const m = more(rows, 12, 20);
+  return `<h3 style="margin:16px 0 6px">제품별 노출 경로 <span class="note" style="font-weight:400">· 기준 기간 노출, 옆의 %는 그 제품 노출 중 비중, 색 숫자는 비교 기간 대비 증감</span></h3>
+    <table><tr><th>제품</th><th class="n">노출 합</th><th class="n">영상</th><th class="n">라이브</th><th class="n">상품카드</th></tr>${m.body}</table>${m.btn}`;
 }
 function prodCard(p, chKey) {
   const f = s => [s.imp, s.uclk / s.imp, s.orders / s.uclk, s.gmv / s.orders];
