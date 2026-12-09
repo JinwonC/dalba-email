@@ -6,8 +6,19 @@
 //    GET /api/d1?op=api_rows&dataset=ads_gmv_campaign&from=2026-12-01&to=2026-12-07&limit=5
 const READ_OPS = new Set(["meta", "products", "datasets", "api_rows", "daily", "videos", "creators", "product_perf", "video_daily", "posted"]);
 
+// D1은 10초 안에 너무 많이 읽으면 "overloaded" 로 거절한다 → 동시에 5개까지만 보내고, 거절되면 잠깐 쉬었다 다시 (최대 3번)
+let ACTIVE = 0; const WAIT = [];
+const gate = async fn => { if (ACTIVE >= 5) await new Promise(r => WAIT.push(r)); ACTIVE++; try { return await fn(); } finally { ACTIVE--; const n = WAIT.shift(); if (n) n(); } };
 async function d1(op, body = {}) {
   if (!READ_OPS.has(op)) throw new Error("허용하지 않는 동작: " + op);
+  let err;
+  for (let i = 0; i < 3; i++) {
+    try { return await gate(() => d1Once(op, body)); }
+    catch (e) { err = e; if (!/overloaded|D1 5\d\d|D1 429/.test(String(e.message))) throw e; await new Promise(r => setTimeout(r, 900 * (i + 1) + Math.random() * 400)); }
+  }
+  throw err;
+}
+async function d1Once(op, body) {
   const url = (process.env.DATA_API_URL || "https://dalba-tts-webhook.misojinwon.workers.dev").replace(/\/$/, "");
   const key = process.env.DATA_API_KEY;
   if (!key) throw new Error("DATA_API_KEY 환경변수가 없습니다");

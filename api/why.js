@@ -400,6 +400,9 @@ module.exports = async (req, res) => {
       afLive: creators,
       source: { main: MAIN, ads: ADS, adsFrom: useD1 ? "d1" : "sheet", ...(adsWhy ? { adsNote: adsWhy } : {}), salesFrom: useS ? "d1" : "sheet", ...(salesWhy ? { salesNote: salesWhy } : {}), ...(sheetDates.length ? { sheetDates } : {}), ...(estDates.length ? { splitEst: estDates } : {}), ordersFrom: useO ? "d1" : "sheet", ...(ordWhy ? { ordersNote: ordWhy } : {}), liveFrom: useL ? "d1" : "sheet", ...(useL && liveSheetDates.length ? { liveSheetDates } : {}), ...(liveD && liveD.error ? { liveNote: liveD.error } : {}), tabs: Object.fromEntries(Object.entries(T).map(([k, v]) => [k, v ? v.title : null])) }
     };
+    // D1을 못 읽어 시트로 돌아간 응답은 기억하지 않는다 (잠깐의 과부하가 10분 넘게 화면에 남지 않게)
+    const S0 = out.source || {}, degraded = ([S0.salesNote, S0.adsNote, S0.ordersNote, S0.liveNote].some(n => /D1 [45]\d\d|D1 응답|지연|overloaded|fetch failed/.test(String(n || ""))) || !!(sales && sales.psErr)) && q.sales !== "sheet" && q.ads !== "sheet" && q.live !== "sheet";
+    if (degraded) { res.setHeader("Access-Control-Allow-Origin", "*"); res.setHeader("Cache-Control", "no-store"); res.status(200).json(out); return; }
     MEM[ck] = { ts: Date.now(), val: out };
     send(res, out);
   } catch (e) {
