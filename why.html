@@ -974,15 +974,18 @@ function judge(c) {
 // 노출·방문이 어느 채널에서 나왔는지 (TikTok API의 콘텐츠 유형별 값). T = {a: {live: {imp, uv}, video, card}, b: ...}
 function trSrc(T, title) {
   if (!T) return "";
-  const CHS = [["video", "영상"], ["live", "라이브"], ["card", "상품카드"]], g = (s, c, k) => ((T[s] || {})[c] || {})[k] || 0, f = s => (s === "a" ? D.fa : D.fb);
+  const CHS = trChs(T), g = (s, c, k) => ((T[s] || {})[c] || {})[k] || 0, f = s => (s === "a" ? D.fa : D.fb), real = CHS.length > 3;
   const tot = s => CHS.reduce((x, [c]) => x + g(s, c, "imp"), 0); if (!(tot("a") + tot("b"))) return "";
   const N = v => Math.round(v).toLocaleString(), pc = (v, t) => (t ? Math.round(v / t * 100) + "%" : "-");
-  return `<table><tr><th>${title}</th><th class="n">노출 (비교 → 기준)</th><th class="n">비중</th><th class="n">방문</th><th class="n">방문률</th></tr>${CHS.map(([c, nm]) => { const ia = g("a", c, "imp"), ib = g("b", c, "imp"), ua = g("a", c, "uv"), ub = g("b", c, "uv");
-    return `<tr><td>${nm}</td><td class="n">${N(ib * f("b"))} → ${N(ia * f("a"))}</td><td class="n">${pc(ib, tot("b"))} → ${pc(ia, tot("a"))}</td><td class="n">${N(ub * f("b"))} → ${N(ua * f("a"))}</td><td class="n">${ib ? (ub / ib * 100).toFixed(1) : "-"}% → ${ia ? (ua / ia * 100).toFixed(1) : "-"}%</td></tr>`; }).join("")}</table>`;
+  return `<table><tr><th>${title}</th><th class="n">노출 (비교 → 기준)</th><th class="n">비중</th><th class="n">방문</th><th class="n">방문률</th>${real ? `<th class="n">구매자</th>` : ""}</tr>${CHS.map(([c, nm]) => { const ia = g("a", c, "imp"), ib = g("b", c, "imp"), ua = g("a", c, "uv"), ub = g("b", c, "uv");
+    return `<tr><td>${nm}</td><td class="n">${N(ib * f("b"))} → ${N(ia * f("a"))}</td><td class="n">${pc(ib, tot("b"))} → ${pc(ia, tot("a"))}</td><td class="n">${N(ub * f("b"))} → ${N(ua * f("a"))}</td><td class="n">${ib ? (ub / ib * 100).toFixed(1) : "-"}% → ${ia ? (ua / ia * 100).toFixed(1) : "-"}%</td>${real ? `<td class="n">${N(g("b", c, "cust") * f("b"))} → ${N(g("a", c, "cust") * f("a"))}</td>` : ""}</tr>`; }).join("")}</table>`;
 }
+// 유입 경로 목록. TikTok 제품 분석의 유입별 실제 값이 있으면 5개(제휴/셀러 구분), 없으면 예전 3개
+function trChs(T) { const has = c => ["a", "b"].some(s => (T[s] || {})[c]);
+  return has("cv") || has("sl") || has("pc") ? [["cv", "AF 영상"], ["cl", "AF 라이브"], ["sv", "셀러 영상"], ["sl", "브랜드 라이브"], ["pc", "상품카드"]] : [["video", "영상"], ["live", "라이브"], ["card", "상품카드"]]; }
 // 제품별 노출 경로: 제품마다 노출이 영상·라이브·상품카드 중 어디서 나왔는지 (기준 기간 값, 괄호는 비교 기간 대비 증감)
 function prodTrTable() {
-  const CHS = ["video", "live", "card"], g = (p, s, c, k) => (((p.tr || {})[s] || {})[c] || {})[k] || 0;
+  const CH2 = trChs(D.raw.traffic || {}), CHS = CH2.map(x => x[0]), g = (p, s, c, k) => (((p.tr || {})[s] || {})[c] || {})[k] || 0;
   const tot = (p, s) => CHS.reduce((x, c) => x + g(p, s, c, "imp"), 0) * (s === "a" ? D.fa : D.fb);
   const L = D.prods.filter(p => p.tr && tot(p, "a") + tot(p, "b") > 0).sort((x, y) => tot(y, "a") - tot(x, "a")); if (!L.length) return "";
   const N = v => Math.round(v).toLocaleString(), dl = (n, o) => { const d = n - o; return Math.abs(d) < 1 ? "" : ` <span class="${d > 0 ? "up" : "down"}" style="font-size:12px">${d > 0 ? "+" : "-"}${N(Math.abs(d))}</span>`; };
@@ -991,7 +994,7 @@ function prodTrTable() {
       return `<td class="n">${N(va)} <span class="muted" style="font-size:12px">${ta ? Math.round(va / ta * 100) : 0}%</span>${dl(va, vb)}</td>`; }).join("")}</tr>`; });
   const m = more(rows, 12, 20);
   return `<h3 style="margin:16px 0 6px">제품별 노출 경로 <span class="note" style="font-weight:400">· 기준 기간 노출, 옆의 %는 그 제품 노출 중 비중, 색 숫자는 비교 기간 대비 증감</span></h3>
-    <table><tr><th>제품</th><th class="n">노출 합</th><th class="n">영상</th><th class="n">라이브</th><th class="n">상품카드</th></tr>${m.body}</table>${m.btn}`;
+    <table><tr><th>제품</th><th class="n">노출 합</th>${CH2.map(x => `<th class="n">${x[1]}</th>`).join("")}</tr>${m.body}</table>${m.btn}`;
 }
 function prodCard(p, chKey) {
   const f = s => [s.imp, s.uclk / s.imp, s.orders / s.uclk, s.gmv / s.orders];
@@ -2228,7 +2231,7 @@ async function chatSend(q) {
   CHAT.push({role: "user", content: q}); CHATBUSY = true; chatDraw();
   try {
     const r = await fetch("/api/chat", {method: "POST", headers: {"content-type": "application/json"}, body: JSON.stringify({ctx: D ? chatCtx() : "", screen: D ? {a: D.A[0], a2: D.A[1], b: D.B[0], b2: D.B[1]} : params(), rules: RULE, messages: CHAT.filter(m => !m.err).map(m => ({role: m.role, content: m.content}))})}).then(x => x.json());
-    const ld = (r.loaded || []).map(x => (x.a[0] === x.a[1] ? md(x.a[0]) : md(x.a[0]) + "~" + md(x.a[1]))).join(", ");
+    const ld = (r.loaded || []).map(x => (x.what ? x.what : x.a[0] === x.a[1] ? md(x.a[0]) : md(x.a[0]) + "~" + md(x.a[1]))).join(", ");
     CHAT.push(r.error ? {role: "assistant", content: "답하지 못했습니다: " + r.error, err: 1} : {role: "assistant", content: r.answer, note: ld ? ld + " 데이터를 " + ((r.loaded[0] || {}).from === "d1" ? "Cloudflare에서" : "시트에서") + " 새로 읽어 답했습니다" : ""});
   } catch (e) { CHAT.push({role: "assistant", content: "답하지 못했습니다: " + e.message, err: 1}); }
   CHATBUSY = false; chatDraw();

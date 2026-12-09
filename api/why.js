@@ -195,7 +195,7 @@ module.exports = async (req, res) => {
         for (const f of Object.keys(e.a)) { const x = v[f] || 0; e[p][f] += x; if (!(f === "uclk" && shopVis(k) != null)) store[p][f] += x; if (f in dd) dd[f] += x; }
         e.live[p].gmv += v.sl || 0;
         // 노출·방문이 어느 채널에서 나왔는지 (라이브 · 영상 · 상품카드)
-        if (v.tr) { e.tr = e.tr || { a: {}, b: {} }; for (const c in v.tr) { const t = e.tr[p][c] = e.tr[p][c] || { imp: 0, uv: 0 }, u = storeTr[p][c] = storeTr[p][c] || { imp: 0, uv: 0 }; t.imp += v.tr[c][0]; t.uv += v.tr[c][1]; u.imp += v.tr[c][0]; u.uv += v.tr[c][1]; } }
+        if (v.tr) { e.tr = e.tr || { a: {}, b: {} }; for (const c in v.tr) { const t = e.tr[p][c] = e.tr[p][c] || { imp: 0, uv: 0, cust: 0 }, u = storeTr[p][c] = storeTr[p][c] || { imp: 0, uv: 0, cust: 0 }; t.imp += v.tr[c][0]; t.uv += v.tr[c][1]; t.cust += v.tr[c][2] || 0; u.imp += v.tr[c][0]; u.uv += v.tr[c][1]; u.cust += v.tr[c][2] || 0; } }
       }
       if (shopVis(k) != null) store[p].uclk += shopVis(k); } // 매장 방문 = 매장 분석의 순방문자 (제품별 방문을 더하면 같은 사람이 겹친다)
 
@@ -420,8 +420,14 @@ async function salesFromD1(lo30, hi) {
   const chunk = n => { const out = []; for (let k = lo30; k <= hi; k = addDays(k, n)) { const e = addDays(k, n - 1); out.push([k, e > hi ? hi : e]); } return out; };
   const all = async (ds, n) => (await Promise.all(chunk(n).map(([f, t]) => d1Rows(ds, f, t)))).flat();
   const namesP = NAME_MEM && Date.now() - NAME_MEM.ts < 3600000 ? Promise.resolve(NAME_MEM.m) : d1("products").then(j => { const m = {}; for (const r of j.rows || []) m[r.product_id] = r.name; NAME_MEM = { ts: Date.now(), m }; return m; }).catch(() => ({}));
-  const [pdR, pcR, shR, names] = await Promise.all([all("product_daily", 16), all("product_channel_daily", 8), d1Rows("shop_daily", lo30, hi), namesP]);
-  const out = { pd: {}, pc: {}, shop: {}, names };
+  const [pdR, pcR, shR, names, psR] = await Promise.all([all("product_daily", 16), all("product_channel_daily", 8), d1Rows("shop_daily", lo30, hi), namesP, all("product_source_daily", 4).catch(() => [])]);
+  const out = { pd: {}, pc: {}, ps: {}, shop: {}, names };
+  // product_source_daily: 셀러 센터 제품 분석과 같은 유입별 실제 값 (12/6 시트 대조: 채널별 전부 일치). [매출, 노출, 순방문, 구매자]
+  const src = (o, g) => { o = o || {}; return [amt(o[g]), num(o.product_impressions), num(o.unique_clicks), num(o.estimated_customers)]; };
+  for (const r of psR) { const d = parse(r), k = r.date, t = d.total_performance; if (!k || !d.id || !t) continue;
+    (out.ps[k] = out.ps[k] || {})[String(d.id)] = { gmv: amt(t.gmv), orders: num(t.orders), items: num(t.items_sold), imp: num(t.product_impressions), clk: num(t.product_clicks), uclk: num(t.unique_clicks),
+      sl: src(d.seller_live_performance, "attributed_gmv"), sv: src(d.seller_video_performance, "attributed_gmv"), pc: src(d.seller_product_card_performance, "attributed_gmv"),
+      cl: src(d.affiliate_live_performance, "live_attributed_gmv"), cv: src(d.affiliate_video_performance, "attributed_video_gmv") }; }
   for (const r of pdR) { const d = parse(r), k = r.date, o = d.overall_performance || {}; if (!k || !d.id) continue; (out.pd[k] = out.pd[k] || {})[String(d.id)] = { gmv: amt(o.gmv), orders: num(o.orders), items: num(o.items_sold) }; }
   for (const r of pcR) { const d = parse(r), k = r.date; if (!k || !d.product_id) continue; const T = d.traffic || {};
     ((out.pc[k] = out.pc[k] || {})[String(d.product_id)] = out.pc[k][String(d.product_id)] || {})[d.content_type] = { tot: num((d.total || {}).gmv), af: Math.max(0, num((d.affiliate || {}).gmv)), imp: num(T.impressions), pv: num(T.page_views), upv: num(T.avg_unique_page_views) }; }
@@ -451,7 +457,14 @@ async function ordersFromD1(lo30, hi) {
 //   · 시트가 비었거나 틀린 날은 D1 유형별 값을 출발점으로, 채널 합이 매장 분석(shop_daily)과 맞도록 맞춘다 → 매장 합은 정확, 제품별 구분은 추정 (_est)
 function splitSales(S, hint) {
   const out = {}, Z = { tot: 0, af: 0, imp: 0, pv: 0, upv: 0 };
-  for (const k of Object.keys(S.pd)) {
+  for (const k of Object.keys(S.ps || {})) { // 유입별 실제 값이 있는 날: 추정 없이 그대로
+    const o = out[k] = {};
+    for (const id in S.ps[k]) { const v = S.ps[k][id]; if (!(v.gmv > 0 || v.orders > 0 || v.imp > 0)) continue; const tr = {};
+      for (const c of ["cv", "cl", "sv", "sl", "pc"]) tr[c] = [v[c][1], v[c][2], v[c][3]];
+      o[id] = { gmv: v.gmv, orders: v.orders, items: v.items, cl: v.cl[0], cv: v.cv[0], sl: v.sl[0], sv: v.sv[0], pc: v.pc[0], imp: v.imp, clk: v.clk, uclk: v.uclk, tr }; }
+    Object.defineProperty(o, "_real", { value: true, enumerable: false });
+  }
+  for (const k of Object.keys(S.pd)) { if (out[k]) continue;
     const P = S.pd[k], CH = S.pc[k] || {}, H = hint[k] || null, sh = S.shop[k] || null;
     let dsum = 0, hsum = 0; for (const id in P) dsum += P[id].gmv; if (H) for (const id in H) hsum += H[id].gmv;
     const sane = !!H && Math.abs(hsum - dsum) <= dsum * 0.005 + 1;
