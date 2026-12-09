@@ -454,6 +454,9 @@ function drawSumKpi() {
     ["광고비 (상품 + 라이브)", sa, sb, usd, 0], ["ROI (매출 ÷ 광고비)", sa ? n.gmv / sa : 0, sb ? o.gmv / sb : 0, v => v.toFixed(2), 1]];
   $("#sumKpi").innerHTML = T.map(([t, a, b, f, good]) => { const d = a - b, p = b ? d / b * 100 : null;
     return `<div><div class="t">${t}${D.norm && /매출|주문|광고비/.test(t) ? " (하루 평균)" : ""}</div><div class="v">${f(a)}</div><div class="s">비교 ${f(b)} · <span class="${good ? (Math.abs(p || 0) < 0.05 ? "muted" : p > 0 ? "up" : "down") : ""}">${p == null ? "-" : (p >= 0 ? "+" : "") + p.toFixed(1) + "%"}</span></div></div>`; }).join("");
+  // 매장 노출·방문이 어느 채널에서 나왔는지 (요약 숫자 바로 아래)
+  let st = $("#sumTr"); if (!st) { st = document.createElement("div"); st.id = "sumTr"; $("#sumKpi").after(st); }
+  const th = trSrc(D.raw.traffic, "매장 노출이 나온 곳"); st.innerHTML = th ? `<div class="card" style="margin-top:12px;overflow:auto">${th}<p class="note" style="margin:6px 0 0">TikTok API의 콘텐츠 유형별 상품 노출과 순방문입니다. 같은 사람이 두 채널로 들어오면 채널마다 한 번씩 잡힙니다.</p></div>` : "";
 }
 // 기간을 사람이 읽는 말로: 하루면 "11/16(월)", 여러 날이면 "11/2~11/8"
 const perLabel = P => P[0] === P[1] ? `${md(P[0])}(${DOW(P[0])})` : `${md(P[0])}~${md(P[1])}`;
