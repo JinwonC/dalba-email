@@ -286,6 +286,16 @@ section[data-panel]{display:flex;flex-direction:column;gap:12px}
 .adt th .ar{margin-left:3px;font-size:10px;opacity:.55} .adt th[aria-sort="ascending"],.adt th[aria-sort="descending"]{color:var(--accent);font-weight:700} .adt th[aria-sort="ascending"] .ar,.adt th[aria-sort="descending"] .ar{opacity:1}
 .adt thead th{position:sticky;top:0;background:var(--surface);z-index:1} .adt td{padding:4px 6px} .adt tbody tr:hover{background:var(--soft)}
 .adt svg.sp2{display:block;cursor:crosshair}
+.rulebox>summary{cursor:pointer;list-style:none;font-size:13.5px;line-height:1.7} .rulebox>summary::-webkit-details-marker{display:none}
+.rulebox[open]>summary .chip{background:var(--accent-fill)}
+.rgrid{display:flex;flex-direction:column;gap:6px;margin-top:10px;padding-top:10px;border-top:1px solid var(--line)}
+.rrow{display:grid;grid-template-columns:96px minmax(0,1fr);gap:10px;align-items:center;font-size:13.5px;line-height:2}
+.rrow .tag{justify-self:start;white-space:nowrap}
+@media (max-width:600px){.rrow{grid-template-columns:1fr;gap:2px}}
+.ageb{display:inline-block;min-width:38px;text-align:center;color:#fff;font-size:11.5px;font-weight:700;padding:2px 7px;border-radius:999px;font-variant-numeric:tabular-nums}
+input.adck,#adckAll{width:16px;height:16px;accent-color:var(--ink);cursor:pointer;vertical-align:-3px;margin:0}
+#adbar{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);z-index:30;display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:center;max-width:calc(100vw - 24px);background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:10px 14px;box-shadow:0 8px 28px rgba(0,0,0,.22);font-size:13.5px}
+#adbar .btn{padding:7px 12px;font-size:13px}
 .bar2x{display:flex;flex-direction:column;gap:2px} .bar2x i{display:block;height:7px;border-radius:3px;min-width:2px}
 .mhint{display:none;font-size:12px;color:var(--muted);padding:0 8px}
 @media (max-width:700px){.mhint{display:block}}
@@ -354,7 +364,7 @@ function prep(raw) {
   const st = {a: scale(S.a, fa), b: scale(S.b, fb)};
   const troi = raw.troi.filter(t => t.date >= B[0] && t.date <= A[1]).map(t => ({...t, name: TROI_MAP[t.product] || t.product}));
   const cre = raw.creatives.map(c => ({...c, name: short(c.product || ""), sa: c.a.spend * fa, sb: c.b.spend * fb, ga: c.a.gmv * fa, gb: c.b.gmv * fb, label: c.creator ? "@" + c.creator : "소재 …" + c.cid.slice(-5)}))
-    .map(c => { const s7 = c.spark.spend.slice(-7), g7 = c.spark.gmv.slice(-7), t = A => A.reduce((x, y) => x + y, 0);
+    .map(c => { const s7 = c.spark.spend.slice(-RULE.days), g7 = c.spark.gmv.slice(-RULE.days), t = A => A.reduce((x, y) => x + y, 0);
       return {...c, dg: c.ga - c.gb, ds: c.sa - c.sb, s7: t(s7), g7: t(g7), n7: g7.filter(v => v > 0).length}; });
   const creators = raw.afLive.map(c => {
     const o = c.b || {sessions: 0, minutes: 0, gmv: 0, items: 0, viewers: 0}, n = c.a || {sessions: 0, minutes: 0, gmv: 0, items: 0, viewers: 0};
@@ -401,6 +411,7 @@ function showTab() {
   document.querySelectorAll("[data-tab]").forEach(b => b.setAttribute("aria-selected", b.dataset.tab === TAB));
   document.querySelectorAll("[data-panel]").forEach(p => p.hidden = p.dataset.panel !== TAB);
   if (TAB === "paid" && D) loadPaid();
+  if (typeof drawAdBar === "function" && D) drawAdBar();
 }
 function stops(items, color) {
   return `<div class="pipe" style="--pc:var(${color || "--ink"})">${items.map(x => `<div class="stop${x.c != null && x.c < 0 ? " neg" : ""}"><div class="dot ${x.c == null ? "" : x.c >= 0 ? "up" : "down"}">${x.icon || (x.c == null ? "·" : x.c >= 0 ? "+" : "−")}</div><div class="nm">${x.name}</div><div class="vv">${x.v}</div><div class="cc ${cls(x.c)}">${x.c == null ? (x.cc || "") : sd(x.c)}</div></div>`).join("")}</div>`;
@@ -517,7 +528,7 @@ function ageSplit(L) {
 function crLine(c, i, pref) {
   const id = pref + i; NODES[id] = {type: "bead", lane: {id: "video", name: "AF 영상"}, sub: {name: c.name}, bead: {label: c.label, d: c.dg, kind: "creative", data: c}};
   const a = ageOf(c);
-  const gr = GRADE.find(g => g.k === grade(c));
+  const gr = GRADE().find(g => g.k === grade(c));
   return `<tr><td><a href="${vlink(c.cid, c.creator)}" target="_blank" rel="noopener">${c.label}</a>${vid(c)}<br><span class="agetag ${a === "new" ? "new" : ""}" style="margin-left:0">${AGE[a]} ${md(c.posted)}</span>${gr ? ` <span class="tag ${gr.c}">${gr.t}</span>` : ""}</td>
     <td>${area(c.spark.gmv, 64, 20, {fixed: true})}</td>
     <td class="n">${usd(c.sb)} → ${usd(c.sa)}</td><td class="n">${usd(c.gb)} → ${usd(c.ga)}</td>
@@ -527,31 +538,137 @@ const crHead = (who) => `<tr><th>${who}</th><th>14일</th><th class="n">광고�
 function ageBoxes(sp) {
   return `<div class="agebar">${["new", "mid", "old"].map(k => `<div class="age"><div class="t">${AGE[k]} 소재 ${sp[k].n}개</div><div class="v ${cls(sp[k].d)}">${sd(sp[k].d)}</div><div class="s">광고비 ${sd(sp[k].s)}</div></div>`).join("")}</div>`;
 }
-// 소재 판정: 기준일까지 최근 7일 ROI (= 7일 매출 ÷ 7일 광고비). 하루치는 흔들려서 쓰지 않는다.
-const GRADE = [
-  {k: "kill", t: "KILL 검토", c: "bad", d: "7일 ROI 1.0 미만 · 7일 광고비 $30 이상"},
-  {k: "warn", t: "주의", c: "warn", d: "7일 ROI 1.0~2.0"},
-  {k: "good", t: "좋음", c: "good", d: "7일 ROI 2.0~3.0"},
-  {k: "best", t: "아주 좋음", c: "good", d: "7일 ROI 3.0 이상 또는 광고비 없이 매출"}];
+// ---------------- 판정 기준 (화면에서 직접 바꾼다. 브라우저에 기억)
+// days: 판정 기간(7일 또는 14일). 그 기간의 광고비·매출·ROI로 판정한다.
+const RULE_DEF = {days: 7, killRoi: 1, killSpend: 30, warnRoi: 2, goodRoi: 3, boostRoi: 5, boostDaily: 10, boostDays: 3, boostGmv: 100, watchDrop: 50, watchAmt: 100, minSpend: 3, minGmv: 15};
+let RULE = {...RULE_DEF};
+try { const v = JSON.parse(localStorage.getItem("adRules") || "null"); if (v && typeof v === "object") for (const k in RULE_DEF) if (Number.isFinite(+v[k])) RULE[k] = +v[k]; } catch (e) {}
+if (RULE.days !== 14) RULE.days = 7;
+const WD = () => RULE.days + "일", ruleChanged = () => Object.keys(RULE_DEF).some(k => RULE[k] !== RULE_DEF[k]);
+// 판정 기간이 바뀌면 소재별 기간 합계(s7·g7·n7 = 판정 기간의 광고비·매출·판매일수)를 다시 계산한다
+function applyRule() { if (!D) return; const d = RULE.days, t = A => A.reduce((x, y) => x + y, 0);
+  D.cre.forEach(c => { const s = c.spark.spend.slice(-d), g = c.spark.gmv.slice(-d); c.s7 = t(s); c.g7 = t(g); c.n7 = g.filter(v => v > 0).length; }); }
+const GRADE = () => [
+  {k: "kill", t: "KILL 검토", c: "bad", d: `${WD()} ROI ${RULE.killRoi} 미만 · ${WD()} 광고비 $${RULE.killSpend} 이상`},
+  {k: "warn", t: "주의", c: "warn", d: `${WD()} ROI ${RULE.killRoi}~${RULE.warnRoi}`},
+  {k: "good", t: "좋음", c: "good", d: `${WD()} ROI ${RULE.warnRoi}~${RULE.goodRoi}`},
+  {k: "best", t: "아주 좋음", c: "good", d: `${WD()} ROI ${RULE.goodRoi} 이상 또는 광고비 없이 매출`}];
 function grade(c) {
   const sp = c.s7, g = c.g7;
-  if (sp < 3 && g < 15) return null; // 7일 동안 거의 움직임 없는 소재
+  if (sp < RULE.minSpend && g < RULE.minGmv) return null; // 판정 기간에 거의 움직임 없는 소재
   if (sp < 1) return "best";
   const roi = g / sp;
-  if (roi < 1) return sp >= 30 ? "kill" : null; // 소액은 판단 보류
-  if (roi < 2) return "warn"; if (roi < 3) return "good"; return "best";
+  if (roi < RULE.killRoi) return sp >= RULE.killSpend ? "kill" : null; // 소액은 판단 보류
+  if (roi < RULE.warnRoi) return "warn"; if (roi < RULE.goodRoi) return "good"; return "best";
 }
-// 부스팅 권장: 잘 파는데 광고비가 안 붙는 소재. 7일 ROI 5 이상(또는 광고비 없이 매출) · 하루 평균 광고비 $10 미만
-// · 7일 중 3일 이상 판매 · 7일 매출 $100 이상 · 지금 부스트 중인 소재는 제외. 지출이 이미 잘 타는 소재는 올리지 않는다.
-const boost = c => c.s7 / 7 < 10 && c.n7 >= 3 && c.g7 >= 100 && (c.s7 < 1 || c.g7 / c.s7 >= 5) && !(D.boostOn && D.boostOn.has(c.cid));
-// 확인 필요: 끌 소재는 아닌데 기준 기간 매출이 절반 아래로 급락 (-$100 이상)
-const watch = c => grade(c) !== "kill" && c.dg <= -100 && c.ga < c.gb * 0.5;
+// 부스팅 권장: 잘 파는데 광고비가 안 붙는 소재. 지금 부스트 중인 소재는 제외
+const boost = c => c.s7 / RULE.days < RULE.boostDaily && c.n7 >= Math.min(RULE.boostDays, RULE.days) && c.g7 >= RULE.boostGmv && (c.s7 < 1 || c.g7 / c.s7 >= RULE.boostRoi) && !(D.boostOn && D.boostOn.has(c.cid));
+// 확인 필요: 끌 소재는 아닌데 보는 기간 매출이 비교 기간보다 크게 떨어짐
+const watch = c => grade(c) !== "kill" && c.dg <= -RULE.watchAmt && c.ga < c.gb * (1 - RULE.watchDrop / 100);
+// 기준 상자: 한 줄 요약은 늘 보이고, 펼치면 숫자를 바꿀 수 있다
+let RULEOPEN = false;
+function ruleBox() {
+  const num = (k, w, step) => `<input type="number" data-rule="${k}" value="${RULE[k]}" step="${step || 1}" min="0" style="width:${w || 58}px;font:inherit;font-size:13px;font-weight:700;border:1px solid var(--line);border-radius:6px;padding:2px 6px;background:var(--surface);color:var(--ink);text-align:right;font-variant-numeric:tabular-nums">`;
+  const row = (tag, cls2, body) => `<div class="rrow"><span class="tag ${cls2}" style="margin:0">${tag}</span><span>${body}</span></div>`;
+  return `<details class="rulebox" ${RULEOPEN ? "open" : ""}><summary><b>판정 기준</b> <span class="note">최근 <b>${WD()}</b> 기준 · KILL 검토: ROI ${RULE.killRoi} 미만 & 광고비 $${RULE.killSpend} 이상 · 부스팅 권장: ROI ${RULE.boostRoi} 이상 & 하루 광고비 $${RULE.boostDaily} 미만 & 매출 $${RULE.boostGmv} 이상 · 확인 필요: 매출 ${RULE.watchDrop}% 넘게 & $${RULE.watchAmt} 이상 감소${ruleChanged() ? ' · <b style="color:var(--warn)">기본값에서 바뀜</b>' : ""}</span> <span class="chip" style="margin-left:6px">기준 바꾸기</span></summary>
+    <div class="rgrid">
+      ${row("판정 기간", "", `최근 <select data-rule="days" style="font:inherit;font-size:13px;font-weight:700;border:1px solid var(--line);border-radius:6px;padding:2px 6px;background:var(--surface);color:var(--ink)"><option value="7" ${RULE.days === 7 ? "selected" : ""}>7일</option><option value="14" ${RULE.days === 14 ? "selected" : ""}>14일</option></select> 의 광고비·매출로 판정 <span class="note">(보는 날까지 거슬러 올라간 기간)</span>`)}
+      ${row("KILL 검토", "bad", `ROI ${num("killRoi", 58, 0.1)} 미만 이고, 광고비 $ ${num("killSpend")} 이상 <span class="note">(광고비가 이보다 적으면 판정 보류)</span>`)}
+      ${row("주의", "warn", `ROI ${RULE.killRoi} 이상 ~ ${num("warnRoi", 58, 0.1)} 미만`)}
+      ${row("좋음", "good", `ROI ${RULE.warnRoi} 이상 ~ ${num("goodRoi", 58, 0.1)} 미만 <span class="note">· 그 이상은 <b>아주 좋음</b></span>`)}
+      ${row("부스팅 권장", "new", `ROI ${num("boostRoi", 58, 0.5)} 이상 (또는 광고비 없이 매출) · 하루 평균 광고비 $ ${num("boostDaily")} 미만 · 판매가 난 날 ${num("boostDays", 48)} 일 이상 · 매출 $ ${num("boostGmv", 64)} 이상 <span class="note">(지금 부스트 중인 소재 제외)</span>`)}
+      ${row("확인 필요", "warn", `보는 기간 매출이 비교 기간보다 ${num("watchDrop", 52, 5)} % 넘게 줄고, 감소액 $ ${num("watchAmt", 64)} 이상 <span class="note">(KILL 검토가 아닌 소재)</span>`)}
+      ${row("판정 안 함", "", `광고비 $ ${num("minSpend", 48)} 미만 이고 매출 $ ${num("minGmv", 48)} 미만인 소재`)}
+    </div>
+    <div class="bar" style="margin-top:8px"><span class="note">숫자를 바꾸고 칸 밖을 누르면 바로 적용됩니다. 이 브라우저에 기억되고, 카드와 아래 소재 표의 판정이 모두 이 기준을 따릅니다.</span>${ruleChanged() ? `<button class="chip" type="button" id="ruleReset">기본값으로 되돌리기</button>` : ""}</div></details>`;
+}
+function bindRule(root) {
+  const d = root.querySelector(".rulebox"); if (!d) return; d.ontoggle = () => { RULEOPEN = d.open; };
+  const save = () => { try { ruleChanged() ? localStorage.setItem("adRules", JSON.stringify(RULE)) : localStorage.removeItem("adRules"); } catch (e) {} RULEOPEN = true; applyRule(); drawCView(); };
+  root.querySelectorAll("[data-rule]").forEach(el => el.onchange = () => { const k = el.dataset.rule, v = parseFloat(el.value); if (!Number.isFinite(v) || v < 0) { el.value = RULE[k]; return; } RULE[k] = k === "days" ? (v === 14 ? 14 : 7) : v; save(); });
+  const r = root.querySelector("#ruleReset"); if (r) r.onclick = () => { RULE = {...RULE_DEF}; save(); };
+}
+// ---------------- 소재별 처리 표시: 시트 기록(KILL 탭·Creative Boost 탭) + 내가 체크해서 내려받은 것
+// 시트가 팀 공용 기록이고, 여기서 체크·내려받기 한 것은 이 브라우저에만 남는다. 둘을 나란히 보여줘 빠진 것을 찾는다.
+let ADSEL = new Map(), ADDONE = {};
+try { const v = JSON.parse(localStorage.getItem("adDone") || "null"); if (v && typeof v === "object") ADDONE = v; } catch (e) {}
+const saveDone = () => { try { localStorage.setItem("adDone", JSON.stringify(ADDONE)); } catch (e) {} };
+function sheetMarks() {
+  if (D._marks) return D._marks;
+  const kill = {}, bst = {};
+  (D.raw.kills || []).forEach(k => { const e = kill[k.cid]; if (!e || k.date > e.date) kill[k.cid] = k; });
+  (D.raw.boosts || []).forEach(b => (bst[b.cid] = bst[b.cid] || []).push(b));
+  for (const k in bst) bst[k].sort((x, y) => x.start < y.start ? -1 : x.start > y.start ? 1 : 0);
+  return D._marks = {kill, bst};
+}
+// 시트 KILL 탭에 적힌 소재: 끈 날짜와, 그 뒤에도 나간 광고비(최근 14일 안)
+function killInfo(c) {
+  const k = sheetMarks().kill[c.cid]; if (!k || k.date > D.A[1]) return null;
+  if (k.reactDate && k.reactDate >= k.date || /^(y|o|yes|재|다시)/i.test(k.react || "")) return null; // 다시 켠 소재
+  const DT = D.raw.sparkDates || []; let after = 0; DT.forEach((d, i) => { if (d > k.date) after += c.spark.spend[i] || 0; });
+  return {date: k.date, after};
+}
+// 시트 Creative Boost 탭: 보는 날에 돌고 있는 부스트, 없으면 그 뒤에 시작하는 부스트
+function boostInfo(c) {
+  const L = sheetMarks().bst[c.cid]; if (!L) return null; const E = D.A[1];
+  const seg = L.map((b, i) => ({...b, to: L[i + 1] && L[i + 1].start < b.end ? L[i + 1].start : b.end})).filter(x => x.to > x.start);
+  const cur = seg.filter(x => x.start <= E && E < x.to).pop(), nx = seg.find(x => x.start > E), x = cur || nx; if (!x) return null;
+  return {on: !!cur, from: x.start, last: addD(x.to, -1), budget: x.budget};
+}
+function markTags(c) {
+  let h = ""; const b = boostInfo(c), k = killInfo(c), m = ADDONE[c.cid];
+  if (b) h += ` <span class="tag ${b.on ? "new" : ""}" title="시트 Creative Boost 탭 기록">${b.on ? "부스트 중" : "부스트 예정"} ${md(b.from)}~${md(b.last)} · $${b.budget}/일</span>`;
+  if (k) h += k.after >= 5 ? ` <span class="tag bad" title="시트 Kill 탭에 ${k.date} 조정으로 적혀 있는데 그 뒤에도 광고비가 나갔습니다">KILL(${md(k.date)}) 뒤에도 광고비 ${usd(k.after)}</span>` : ` <span class="tag" title="시트 Kill 탭 기록">KILL됨 ${md(k.date)}</span>`;
+  if (m) { const inSheet = m.t === "kill" ? !!sheetMarks().kill[c.cid] : !!sheetMarks().bst[c.cid];
+    h += ` <span class="tag ${inSheet ? "good" : "warn"}" title="${m.at}에 여기서 체크해 내려받은 소재입니다">${m.t === "kill" ? "KILL" : "부스팅"} 처리 ${md(m.at)} · ${inSheet ? "시트 확인 ✓" : "시트 미기입"}</span>`; }
+  return h;
+}
+const ck = c => `<input type="checkbox" class="adck" data-cid="${c.cid}" ${ADSEL.has(c.cid) ? "checked" : ""} aria-label="이 소재 선택">`;
+// 체크한 소재를 엑셀에서 열리는 CSV로 내려받는다. 앞쪽 열은 시트 탭의 열 순서와 같아서 그대로 붙여 넣을 수 있다
+function csvOut(kind) {
+  const L = [...ADSEL.values()]; if (!L.length) return;
+  const today = new Intl.DateTimeFormat("sv-SE", {timeZone: "Asia/Seoul"}).format(new Date()), dt = today.replace(/-/g, "/"), n = RULE.days;
+  const q = v => `"${String(v == null ? "" : v).replace(/"/g, '""')}"`, id = c => `"=""${c.cid}"""`, roi = c => c.s7 >= 1 ? (c.g7 / c.s7).toFixed(2) : "";
+  const rows = kind === "kill"
+    ? [["조정 일자", "캠페인명", "소재 ID", `최근 ${n}일 광고비`, `최근 ${n}일 매출`, `최근 ${n}일 ROI`, "크리에이터", "제품", "포스팅일"].map(q).join(","),
+       ...L.map(c => [q(dt), q(c.camp), id(c), q(c.s7.toFixed(2)), q(c.g7.toFixed(2)), q(roi(c)), q(c.creator ? "@" + c.creator : ""), q(c.name), q(c.posted || "")].join(","))]
+    : [["조정 일자 (미국 기준)", "End Date", "캠페인명", "소재ID (VIDEO ID)", "Creative Boost 일 예산", "크리에이터", "제품", "포스팅일", `최근 ${n}일 광고비`, `최근 ${n}일 매출`, `최근 ${n}일 ROI`].map(q).join(","),
+       ...L.map(c => [q(dt), q(""), q(c.camp), id(c), q(""), q(c.creator ? "@" + c.creator : ""), q(c.name), q(c.posted || ""), q(c.s7.toFixed(2)), q(c.g7.toFixed(2)), q(roi(c))].join(","))];
+  const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob(["﻿" + rows.join("\r\n")], {type: "text/csv;charset=utf-8"}));
+  a.download = `${kind === "kill" ? "KILL" : "BOOST"}_${today}_${L.length}.csv`; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500);
+  L.forEach(c => { ADDONE[c.cid] = {t: kind, at: today}; }); saveDone(); ADSEL.clear(); drawCView(); drawAdBar();
+}
+// 화면 아래에 뜨는 선택 막대
+function drawAdBar() {
+  let el = $("#adbar"); if (!el) { el = document.createElement("div"); el.id = "adbar"; document.body.appendChild(el); }
+  const n = ADSEL.size; el.hidden = !n || TAB !== "cre"; if (el.hidden) return;
+  const marked = [...ADSEL.keys()].filter(k => ADDONE[k]).length;
+  el.innerHTML = `<b>${n}개 선택</b><button class="btn" type="button" data-ab="kill">KILL 목록 내려받기</button><button class="btn" type="button" data-ab="boost">부스팅 목록 내려받기</button><button class="chip" type="button" data-ab="copy">ID 복사</button>${marked ? `<button class="chip" type="button" data-ab="unmark">처리 표시 지우기 (${marked})</button>` : ""}<button class="chip" type="button" data-ab="clear">선택 해제</button>`;
+  el.querySelectorAll("[data-ab]").forEach(b => b.onclick = async () => { const k = b.dataset.ab;
+    if (k === "kill" || k === "boost") csvOut(k);
+    else if (k === "copy") { try { await navigator.clipboard.writeText([...ADSEL.keys()].join("\n")); b.textContent = "복사됨"; } catch (e) { b.textContent = "복사 실패"; } }
+    else if (k === "unmark") { [...ADSEL.keys()].forEach(c => delete ADDONE[c]); saveDone(); ADSEL.clear(); drawCView(); drawAdBar(); }
+    else { ADSEL.clear(); document.querySelectorAll("input.adck, #adckAll").forEach(i => { i.checked = false; }); drawAdBar(); } });
+}
+// 체크박스: 카드와 표가 같은 선택을 쓴다
+function bindCk(root) {
+  root.querySelectorAll("input.adck").forEach(i => i.onchange = () => { const cid = i.dataset.cid;
+    if (i.checked) { const c = D.cre.filter(x => x.cid === cid).sort((x, y) => y.s7 - x.s7)[0]; if (c) ADSEL.set(cid, c); } else ADSEL.delete(cid);
+    document.querySelectorAll(`input.adck[data-cid="${cid}"]`).forEach(o => { o.checked = i.checked; }); drawAdBar(); });
+  const all = root.querySelector("#adckAll"); if (all) all.onchange = () => { root.querySelectorAll(".adt tbody input.adck").forEach(i => { if (i.checked !== all.checked) { i.checked = all.checked; i.onchange(); } }); };
+}
+// 포스팅 나이 배지: 새 영상일수록 초록, 오래될수록 빨강 (0일 초록 → 90일 이상 빨강)
+function ageBadge(c, E) {
+  if (!c.posted) return '<span class="note">-</span>';
+  const n = Math.max(0, Math.round((Date.parse(E) - Date.parse(c.posted)) / 86400000)), hue = Math.round(135 * Math.max(0, 1 - n / 90));
+  return `<span class="ageb" style="background:hsl(${hue} 62% 40%)" title="${c.posted} 포스팅 · ${n}일 전">${n === 0 ? "오늘" : n + "일"}</span>`;
+}
 function gradeBlock(L, pref) {
   const G = {}; L.forEach(c => { const g = grade(c); if (g) (G[g] = G[g] || []).push(c); });
   const sum = (A, k) => (A || []).reduce((s, c) => s + c[k], 0);
-  const chips = GRADE.map(g => `<div class="age"><div class="t"><span class="tag ${g.c}">${g.t}</span> ${(G[g.k] || []).length}개</div><div class="s">광고비 ${usd(sum(G[g.k], "sa"))} · 매출 ${usd(sum(G[g.k], "ga"))}</div><div class="s">${g.d}</div></div>`).join("");
+  const chips = GRADE().map(g => `<div class="age"><div class="t"><span class="tag ${g.c}">${g.t}</span> ${(G[g.k] || []).length}개</div><div class="s">광고비 ${usd(sum(G[g.k], "sa"))} · 매출 ${usd(sum(G[g.k], "ga"))}</div><div class="s">${g.d}</div></div>`).join("");
   const nb = L.filter(boost).length;
-  const rows = GRADE.flatMap(g => (G[g.k] || []).sort((x, y) => g.k === "kill" || g.k === "warn" ? y.sa - x.sa : y.ga - x.ga).map(c => ({c, g})));
+  const rows = GRADE().flatMap(g => (G[g.k] || []).sort((x, y) => g.k === "kill" || g.k === "warn" ? y.sa - x.sa : y.ga - x.ga).map(c => ({c, g})));
   const line = ({c, g}, i) => { const id = pref + i; NODES[id] = {type: "bead", lane: {id: "video", name: "AF 영상"}, sub: {name: c.name}, bead: {label: c.label, d: c.dg, kind: "creative", data: c}};
     const a = ageOf(c);
     return `<tr><td><span class="tag ${g.c}">${g.t}</span>${boost(c) ? ' <span class="tag new">부스팅 권장</span>' : ""}</td>
@@ -789,9 +906,9 @@ function card(id, el) {
     else {
       const b = n.bead; crumb += " › " + n.sub.name; title = b.kind === "adspend" ? "광고비" : b.kind === "agegrp" ? `${AGE[b.data.k]} 소재 ${b.data.L.length}개` : b.label;
       if (b.kind === "creative") {
-        const c = b.data, gr = GRADE.find(z => z.k === grade(c));
+        const c = b.data, gr = GRADE().find(z => z.k === grade(c));
         h = `<div class="big ${cls(c.dg)}">${sd(c.dg)}</div><div class="muted">${c.name} 광고 소재${gr ? ` <span class="tag ${gr.c}">${gr.t}</span>` : ""}${boost(c) ? ' <span class="tag new">부스팅 권장</span>' : ""}</div>
-        <div class="why">최근 7일: 광고비 ${usd(c.s7)} · 매출 ${usd(c.g7)} · ROI ${c.s7 >= 1 ? (c.g7 / c.s7).toFixed(2) : "-"} · 7일 중 ${c.n7}일 판매</div>
+        <div class="why">최근 ${WD()}: 광고비 ${usd(c.s7)} · 매출 ${usd(c.g7)} · ROI ${c.s7 >= 1 ? (c.g7 / c.s7).toFixed(2) : "-"} · ${WD()} 중 ${c.n7}일 판매</div>
         <table><tr><th></th><th class="n">비교</th><th class="n">기준</th></tr>
         <tr><td>광고비</td><td class="n">${usd(c.sb)}</td><td class="n">${usd(c.sa)}</td></tr>
         <tr><td>매출</td><td class="n">${usd(c.gb)}</td><td class="n">${usd(c.ga)}</td></tr>
@@ -1042,8 +1159,8 @@ function bindMore(root) {
     if (L.length > st) b.textContent = `더보기 (${L.length - st}개 남음)`; else b.remove();
   });
 }
-// 광고 소재 탭. 판정은 최근 7일 ROI. 색은 3가지: 빨강 = 7일 내내 손해 · 주황 = 주의 · 초록 = 좋음 이상
-const GC = [["kill", "KILL 검토", "--down", "7일 ROI 1 미만 · 7일 광고비 $30 이상"], ["warn", "주의", "--warn", "7일 ROI 1~2 · 지켜보기"], ["good", "좋음 이상", "--up", "7일 ROI 2 이상 · 유지·확대"], ["none", "판정 보류", "--neutral", "소액이거나 거의 안 씀"]];
+// 광고 소재 탭. 판정은 최근 ${WD()} ROI. 색은 3가지: 빨강 = ${WD()} 내내 손해 · 주황 = 주의 · 초록 = 좋음 이상
+const GC = () => [["kill", "KILL 검토", "--down", `${WD()} ROI ${RULE.killRoi} 미만 · 광고비 $${RULE.killSpend} 이상`], ["warn", "주의", "--warn", `${WD()} ROI ${RULE.killRoi}~${RULE.warnRoi} · 지켜보기`], ["good", "좋음 이상", "--up", `${WD()} ROI ${RULE.warnRoi} 이상 · 유지·확대`], ["none", "판정 보류", "--neutral", "소액이거나 거의 안 씀"]];
 const gk = c => { const g = grade(c); return g === "best" ? "good" : g || "none"; };
 const roiTxt = (g, s2) => s2 >= 1 ? (g / s2).toFixed(2) : "-";
 const roiGrade = (g, s2) => s2 < 1 ? "none" : g / s2 < 1 ? "kill" : g / s2 < 2 ? "warn" : "good";
@@ -1057,19 +1174,20 @@ function adGroups() {
     return {pid, name: adName(pid), L, m, t: sum("sa"), sb: sum("sb"), ga: sum("ga"), gb: sum("gb"), d: sum("dg"), nk: L.filter(c => grade(c) === "kill").length, nb: L.filter(boost).length, nw: L.filter(watch).length};
   }).filter(x => x.t >= 5).sort((x, y) => y.t - x.t).slice(0, 14);
 }
-// 소재 한 줄. mode "roi": 7일 광고비·매출·ROI / "delta": 기준 기간 매출 변화
+// 소재 한 줄. mode "roi": ${WD()} 광고비·매출·ROI / "delta": 기준 기간 매출 변화
 function crow(c, id, mode, showProd) {
   NODES[id] = {type: "bead", lane: {id: "video", name: "AF 영상"}, sub: {name: c.name}, bead: {label: c.label, d: c.dg, kind: "creative", data: c}};
   const a = ageOf(c), g = grade(c) || "none";
   const chip = mode === "delta" ? `<span class="rchip ${cls(c.dg)}">${sd(c.dg)}</span>` : `<span class="rchip ${g}">${c.s7 >= 1 ? "ROI " + (c.g7 / c.s7).toFixed(2) : "광고비 없음"}</span>`;
-  const nums = mode === "delta" ? `매출 ${usd(c.gb)} → <b>${usd(c.ga)}</b> · ${c.s7 >= 1 ? "7일 ROI " + roiTxt(c.g7, c.s7) : "광고비 없음"}` : `7일 광고비 <b>${usd(c.s7)}</b> · 매출 <b>${usd(c.g7)}</b>`;
-  return `<li class="crow"><div class="who"><a href="${vlink(c.cid, c.creator)}" target="_blank" rel="noopener">${c.label}</a><span class="agetag ${a === "new" ? "new" : ""}">${AGE[a]} ${md(c.posted)}</span>
-    <div class="sub">${showProd && c.name ? c.name + " · " : ""}${nums}</div></div>${chip}${idBtn(c)}<button class="chip" type="button" data-open="${id}">상세</button></li>`;
+  const nums = mode === "delta" ? `매출 ${usd(c.gb)} → <b>${usd(c.ga)}</b> · ${c.s7 >= 1 ? WD() + " ROI " + roiTxt(c.g7, c.s7) : "광고비 없음"}` : `${WD()} 광고비 <b>${usd(c.s7)}</b> · 매출 <b>${usd(c.g7)}</b>`;
+  const mt = markTags(c);
+  return `<li class="crow"><div class="who">${ck(c)} <a href="${vlink(c.cid, c.creator)}" target="_blank" rel="noopener">${c.label}</a><span class="note" style="margin-left:6px;font-size:11.5px">${c.posted ? md(c.posted) : ""}</span> ${ageBadge(c, D.A[1])}
+    <div class="sub">${showProd && c.name ? c.name + " · " : ""}${nums}</div>${mt ? `<div class="sub" style="white-space:normal">${mt}</div>` : ""}</div>${chip}${idBtn(c)}<button class="chip" type="button" data-open="${id}">상세</button></li>`;
 }
-const TODO = {
-  kill: ["KILL 검토", "끄기", "최근 7일 내내 쓴 돈보다 못 번 소재. 7일 광고비 많은 순서.", c => c.s7, "7일 광고비"],
-  boost: ["부스팅 권장", "부스트 걸기", "잘 파는데 광고비가 안 붙는 소재 (7일 ROI 5 이상 또는 광고비 없이 매출, 하루 $10 미만, 7일 매출 $100 이상). 지금 부스트 중인 소재는 뺐습니다. 7일 매출 큰 순서.", c => c.g7, "7일 매출"],
-  watch: ["확인 필요", "끄지 말고 원인 보기", "평소엔 괜찮은데 기준일 매출이 절반 아래로 떨어진 소재. 많이 빠진 순서.", c => -c.dg, "매출 감소"]};
+const TODO = () => ({
+  kill: ["KILL 검토", "끄기", `최근 ${WD()} 동안 쓴 돈보다 못 번 소재 (ROI ${RULE.killRoi} 미만, 광고비 $${RULE.killSpend} 이상). ${WD()} 광고비 많은 순서.`, c => c.s7, WD() + " 광고비"],
+  boost: ["부스팅 권장", "부스트 걸기", `잘 파는데 광고비가 안 붙는 소재 (${WD()} ROI ${RULE.boostRoi} 이상 또는 광고비 없이 매출, 하루 $${RULE.boostDaily} 미만, ${WD()} 매출 $${RULE.boostGmv} 이상). 지금 부스트 중인 소재는 뺐습니다. ${WD()} 매출 큰 순서.`, c => c.g7, WD() + " 매출"],
+  watch: ["확인 필요", "끄지 말고 원인 보기", `평소엔 괜찮은데 보는 기간 매출이 ${RULE.watchDrop}% 넘게($${RULE.watchAmt} 이상) 떨어진 소재. 많이 빠진 순서.`, c => -c.dg, "매출 감소"]});
 // 증분 ROAS = 매출 증감 ÷ 광고비 증감. 광고비 변화가 작으면(< $20) 계산하지 않는다.
 // 색: 초록 = 잘한 움직임, 주황 = 애매, 빨강 = 손해 (광고비를 늘렸으면 2 이상이 좋고, 줄였으면 잃은 매출이 적을수록 좋다)
 function incr(dS, dG) {
@@ -1080,69 +1198,72 @@ function incr(dS, dG) {
   if (dS > 0) return {t: r.toFixed(2), c: r >= 2 ? "up" : r >= 1 ? "warnc" : "down", why: `광고비 $1 더 쓸 때마다 매출 $${r.toFixed(2)} 늘었음`};
   return {t: r.toFixed(2), c: r <= 1 ? "up" : r <= 2 ? "warnc" : "down", why: `광고비 $1 줄일 때마다 매출 $${r.toFixed(2)} 줄었음`};
 }
-// 최근 14일 일별 그림. 지표 버튼을 누르면 그 지표의 그래프가 아래로 추가된다 (선택은 브라우저에 기억).
-const ADM_ALL = [["roi", "ROI"], ["delta", "전날 대비 증감"], ["inc", "증분 ROAS"], ["spend", "광고비"], ["gmv", "광고 매출"], ["cnt", "광고 중인 소재 수"]];
-let ADM = new Set(["roi", "delta", "inc"]);
-try { const v = JSON.parse(localStorage.getItem("adMetrics") || "null"); if (Array.isArray(v)) ADM = new Set(v.filter(k => ADM_ALL.some(m => m[0] === k))); } catch (e) {}
+// 최근 14일 일별 그래프 (한 장). 지표 버튼을 누르면 같은 그래프에 겹쳐 그린다.
+//  막대 = 금액(왼쪽 눈금): 광고비, 광고 매출, 전날 대비 광고비·매출 증감
+//  선 = 배수(오른쪽 눈금): ROI, 증분 ROAS (음수면 0선 아래로)
+const ADM_ALL = [["spend", "광고비", "bar"], ["gmv", "광고 매출", "bar"], ["dS", "광고비 증감", "bar"], ["dG", "매출 증감", "bar"], ["roi", "ROI", "line"], ["inc", "증분 ROAS", "line"], ["cnt", "광고 중인 소재 수", "text"]];
+const ADM_COL = {spend: "--c-afl", gmv: "--c-video", dS: "--c-afl", dG: "--c-video", roi: "--ink", inc: "#d16ba5", cnt: "--muted"};
+const admCol = k => ADM_COL[k].startsWith("--") ? css(ADM_COL[k]) : ADM_COL[k];
+let ADM = new Set(["spend", "gmv", "roi", "inc"]);
+try { const v = JSON.parse(localStorage.getItem("adMetrics2") || "null"); if (Array.isArray(v)) ADM = new Set(v.filter(k => ADM_ALL.some(m => m[0] === k))); } catch (e) {}
 function incrChart(L, name) {
   const DT = D.raw.sparkDates || [], n = DT.length; if (n < 3) return "";
-  const col2 = i => L.reduce((x, c) => x + (c.spark.spend[i] || 0), 0), colG = i => L.reduce((x, c) => x + (c.spark.gmv[i] || 0), 0);
-  const S = DT.map((_, i) => col2(i)), G = DT.map((_, i) => colG(i)), N = DT.map((_, i) => L.filter(c => (c.spark.spend[i] || 0) >= 1).length);
+  const S = DT.map((_, i) => L.reduce((x, c) => x + (c.spark.spend[i] || 0), 0)), G = DT.map((_, i) => L.reduce((x, c) => x + (c.spark.gmv[i] || 0), 0)), N = DT.map((_, i) => L.filter(c => (c.spark.spend[i] || 0) >= 1).length);
   const TR = (D.raw.troi || []).map(t => ({...t, name: TROI_MAP[t.product] || t.product})).filter(t => !name || t.name === name);
-  const days = []; for (let i = 1; i < n; i++) days.push({k: DT[i], s: S[i], g: G[i], cnt: N[i], dS: S[i] - S[i - 1], dG: G[i] - G[i - 1], roi: S[i] >= 1 ? G[i] / S[i] : null, tr: TR.filter(t => t.date === DT[i])});
-  const W = 980, X0 = 96, cw = (W - X0 - 6) / days.length, cx = i => X0 + cw * i + cw / 2;
-  const ink = css("--ink"), mu = css("--muted"), ln = css("--line"), acc = css("--accent"), col = {up: css("--up"), down: css("--down"), warnc: css("--warn"), muted: mu};
-  const k$ = v => Math.abs(v) >= 10000 ? "$" + (v / 1000).toFixed(1) + "k" : usd(v);
-  const lab = (y, t, sub) => `<text x="0" y="${y}" font-size="11.5" font-weight="600" fill="${ink}">${t}</text>${sub ? `<text x="0" y="${y + 14}" font-size="10" fill="${mu}">${sub}</text>` : ""}`;
-  let body = "", y = 28, gEnd = 28;
-  const sep = () => { body += `<line x1="0" x2="${W}" y1="${y}" y2="${y}" stroke="${ln}"/>`; y += 10; };
-  // 선 그래프 한 칸
-  const linePanel = (title, vals, fmt, sub) => { const h = 74, vs = vals.filter(v => v != null), lo = Math.min(...vs), hi = Math.max(...vs), py = v => y + h - 10 - (v - lo) / (hi - lo || 1) * (h - 34);
-    body += lab(y + h / 2, title, sub);
-    const pts = vals.map((v, i) => v == null ? null : [cx(i), py(v)]).filter(Boolean);
-    if (pts.length > 1) body += `<polyline points="${pts.map(p => p.join(",")).join(" ")}" fill="none" stroke="${acc}" stroke-width="2" stroke-linejoin="round"/>`;
-    vals.forEach((v, i) => { if (v != null) body += `<circle cx="${cx(i)}" cy="${py(v)}" r="3" fill="${acc}"/><text x="${cx(i)}" y="${py(v) - 7}" text-anchor="middle" font-size="10.5" class="num" fill="${ink}">${fmt(v)}</text>`; });
-    y += h; gEnd = y; sep(); };
-  // 막대 그래프 한 칸 (0부터)
-  const barPanel = (title, vals, fmt, color, sub) => { const h = 86, hi = Math.max(1, ...vals), bh = v => v / hi * (h - 30), bw = Math.min(30, cw * 0.5);
-    body += lab(y + h / 2, title, sub);
-    vals.forEach((v, i) => { body += `<rect x="${cx(i) - bw / 2}" y="${y + h - 6 - bh(v)}" width="${bw}" height="${Math.max(1, bh(v))}" rx="3" fill="${color}"/><text x="${cx(i)}" y="${y + h - 10 - bh(v)}" text-anchor="middle" font-size="10.5" class="num" fill="${ink}">${fmt(v)}</text>`; });
-    y += h; gEnd = y; sep(); };
-  if (ADM.has("roi")) linePanel("ROI", days.map(d => d.roi), v => v.toFixed(2), "매출 ÷ 광고비");
-  if (ADM.has("spend")) barPanel("광고비", days.map(d => d.s), k$, css("--neutral"));
-  if (ADM.has("gmv")) barPanel("광고 매출", days.map(d => d.g), k$, acc);
-  if (ADM.has("cnt")) barPanel("광고 중인 소재", days.map(d => d.cnt), v => v + "개", css("--c-video"), "광고비 $1 이상");
-  if (ADM.has("delta")) { const h = 112, Z = y + h / 2, mxd = Math.max(1, ...days.flatMap(d => [Math.abs(d.dS), Math.abs(d.dG)])), by = v => v / mxd * (h / 2 - 6);
-    body += lab(Z - 4, "전날 대비 증감", "회색 광고비 · 색 매출") + `<line x1="${X0}" x2="${W - 6}" y1="${Z}" y2="${Z}" stroke="${ln}"/>`;
-    days.forEach((d, i) => { const b = (v, dx, c) => { const hh = Math.abs(by(v)); return `<rect x="${cx(i) + dx}" y="${v >= 0 ? Z - hh : Z}" width="16" height="${Math.max(1, hh)}" rx="2" fill="${c}"/>`; };
-      body += b(d.dS, -18, css("--neutral")) + b(d.dG, 2, d.dG >= 0 ? col.up : col.down); });
-    y += h + 14; gEnd = y - 14;
-    body += `<text x="0" y="${y}" font-size="11" fill="${mu}">광고비 증감</text><text x="0" y="${y + 18}" font-size="11" fill="${mu}">매출 증감</text>`;
-    days.forEach((d, i) => { body += `<text x="${cx(i)}" y="${y}" text-anchor="middle" font-size="10.5" class="num" fill="${mu}">${sd(d.dS)}</text><text x="${cx(i)}" y="${y + 18}" text-anchor="middle" font-size="10.5" class="num" fill="${Math.abs(d.dG) < 0.5 ? mu : d.dG > 0 ? col.up : col.down}">${sd(d.dG)}</text>`; });
-    y += 28; sep(); }
-  if (ADM.has("inc")) { y += 8; body += lab(y, "증분 ROAS");
-    days.forEach((d, i) => { const q = incr(d.dS, d.dG); body += `<text x="${cx(i)}" y="${y}" text-anchor="middle" font-size="12.5" font-weight="700" class="num" fill="${col[q.c]}">${q.t}</text>`; });
-    y += 12; sep(); }
-  const hasTr = days.some(d => d.tr.length);
-  if (hasTr) { y += 6; body += `<text x="0" y="${y}" font-size="11" fill="${css("--warn")}" font-weight="600">목표 ROI 변경</text>`;
-    days.forEach((d, i) => { if (!d.tr.length) return;
-      body += `<line x1="${cx(i)}" x2="${cx(i)}" y1="26" y2="${gEnd}" stroke="${css("--warn")}" stroke-width="1.2" stroke-dasharray="3 3" opacity=".7"/><text x="${cx(i)}" y="${y}" text-anchor="middle" font-size="10.5" font-weight="700" class="num" fill="${css("--warn")}">${name || d.tr.length === 1 ? d.tr.map(t => `${t.from}→${t.to}`).join(" ") : d.tr.length + "건"}</text>`; });
-    y += 10; }
-  const H = y + 2;
-  let head = "", tips = "";
-  days.forEach((d, i) => { const base = d.k >= D.A[0] && d.k <= D.A[1], cmp = d.k >= D.B[0] && d.k <= D.B[1], q = incr(d.dS, d.dG);
-    if (base || cmp) head += `<rect x="${X0 + cw * i + 2}" y="2" width="${cw - 4}" height="${H - 4}" rx="8" fill="${base ? css("--accent-fill") : "none"}" stroke="${base ? "none" : ln}" stroke-width="1.5" stroke-dasharray="${base ? "" : "4 3"}"/>`;
-    head += `<text x="${cx(i)}" y="16" text-anchor="middle" font-size="11" fill="${base ? ink : mu}" font-weight="${base ? 700 : 400}">${md(d.k)}(${DOW(d.k)})</text>`;
-    tips += `<rect x="${X0 + cw * i}" y="0" width="${cw}" height="${H}" fill="transparent" data-tip="<b>${md(d.k)}(${DOW(d.k)})</b><br>광고비 ${usd(d.s)} (${sd(d.dS)}) · 매출 ${usd(d.g)} (${sd(d.dG)})<br>ROI ${d.roi == null ? "-" : d.roi.toFixed(2)} · 증분 ROAS ${q.t} · 소재 ${d.cnt}개<br>${q.why}${d.tr.length ? "<br>목표 ROI 변경: " + d.tr.map(t => `${name ? "" : t.name + " "}${t.from} → ${t.to}`).join(", ") : ""}"/>`; });
-  const chips = ADM_ALL.map(([k, t]) => `<button class="chip" type="button" data-adm="${k}" aria-pressed="${ADM.has(k)}">${ADM.has(k) ? "✓ " : "+ "}${t}</button>`).join("");
-  const any = ADM_ALL.some(([k]) => ADM.has(k));
-  return `<div><div class="bar" style="align-items:center"><h4 style="margin:0;font-size:14px">최근 14일 일별 추이 <span class="note" style="font-weight:400">· 보고 싶은 지표를 누르면 그래프가 추가됩니다</span></h4></div>
+  const days = []; for (let i = 1; i < n; i++) { const dS = S[i] - S[i - 1], dG = G[i] - G[i - 1];
+    days.push({k: DT[i], spend: S[i], gmv: G[i], cnt: N[i], dS, dG, roi: S[i] >= 1 ? G[i] / S[i] : null, inc: Math.abs(dS) >= 20 ? dG / dS : null, q: incr(dS, dG), tr: TR.filter(t => t.date === DT[i])}); }
+  const on = k => ADM.has(k), bars = ["spend", "gmv", "dS", "dG"].filter(on), lines = ["roi", "inc"].filter(on);
+  const W = 980, X0 = 58, XR = 46, yT = 40, yB = 262, cw = (W - X0 - XR) / days.length, cx = i => X0 + cw * i + cw / 2;
+  const ink = css("--ink"), mu = css("--muted"), ln = css("--line");
+  // 금액 눈금과 배수 눈금: 0선을 같은 높이에 맞춘다 (음수가 있으면 0선이 위로 올라온다)
+  const bv = bars.flatMap(k => days.map(d => d[k])), mPos = Math.max(1, ...bv, 0), mNeg = Math.max(0, ...bv.map(v => -v));
+  const rv = lines.flatMap(k => days.map(d => d[k]).filter(v => v != null)), rHi = Math.min(10, Math.max(1, ...rv, 0)), rLo = Math.max(-5, Math.min(0, ...rv)), rNeg = -rLo;
+  const fNeg = Math.min(0.45, Math.max(bars.length ? mNeg / (mPos + mNeg) : 0, lines.length ? rNeg / (rHi + rNeg) : 0));
+  const Z = yB - fNeg * (yB - yT), hp = Z - yT, hn = yB - Z;
+  const kM = Math.min(hp / mPos, mNeg > 0 ? hn / mNeg : Infinity), kR = Math.min(hp / rHi, rNeg > 0 ? hn / rNeg : Infinity);
+  const yM = v => Z - v * kM, yR = v => Z - Math.max(rLo, Math.min(rHi, v)) * kR;
+  const k$ = v => Math.abs(v) >= 10000 ? (v < 0 ? "-" : "") + "$" + (Math.abs(v) / 1000).toFixed(1) + "k" : usd(v);
+  let h = "";
+  // 기준일·비교일 칸, 날짜, 툴팁
+  const H = 300 + (on("cnt") ? 18 : 0) + (days.some(d => d.tr.length) ? 20 : 0);
+  days.forEach((d, i) => { const base = d.k >= D.A[0] && d.k <= D.A[1], cmp = d.k >= D.B[0] && d.k <= D.B[1];
+    if (base || cmp) h += `<rect x="${X0 + cw * i + 2}" y="2" width="${cw - 4}" height="${H - 4}" rx="8" fill="${base ? css("--accent-fill") : "none"}" stroke="${base ? "none" : ln}" stroke-width="1.5" stroke-dasharray="${base ? "" : "4 3"}"/>`;
+    h += `<text x="${cx(i)}" y="18" text-anchor="middle" font-size="11" fill="${base ? ink : mu}" font-weight="${base ? 700 : 400}">${md(d.k)}(${DOW(d.k)})</text>`; });
+  // 눈금
+  if (bars.length) [mPos, mPos / 2].forEach(v => { h += `<line x1="${X0}" x2="${W - XR}" y1="${yM(v)}" y2="${yM(v)}" stroke="${ln}" stroke-dasharray="2 4"/><text x="${X0 - 6}" y="${yM(v) + 4}" text-anchor="end" font-size="10.5" class="num" fill="${mu}">${k$(v)}</text>`; });
+  if (bars.length && mNeg > 0) h += `<text x="${X0 - 6}" y="${yM(-mNeg) + 4}" text-anchor="end" font-size="10.5" class="num" fill="${mu}">${k$(-mNeg)}</text>`;
+  if (lines.length) { [rHi, rHi / 2].forEach(v => { h += `<text x="${W - XR + 6}" y="${yR(v) + 4}" font-size="10.5" class="num" fill="${mu}">${v.toFixed(1)}</text>`; }); if (rNeg > 0) h += `<text x="${W - XR + 6}" y="${yR(rLo) + 4}" font-size="10.5" class="num" fill="${mu}">${rLo.toFixed(1)}</text>`; }
+  h += `<line x1="${X0}" x2="${W - XR}" y1="${Z}" y2="${Z}" stroke="${mu}" stroke-width="1"/><text x="${X0 - 6}" y="${Z + 4}" text-anchor="end" font-size="10.5" class="num" fill="${mu}">${bars.length ? "$0" : ""}</text>${lines.length ? `<text x="${W - XR + 6}" y="${Z + 4}" font-size="10.5" class="num" fill="${mu}">0</text>` : ""}`;
+  if (bars.length) h += `<text x="${X0 - 6}" y="${yT - 14}" text-anchor="end" font-size="10" fill="${mu}">금액</text>`;
+  if (lines.length) h += `<text x="${W - XR + 6}" y="${yT - 14}" font-size="10" fill="${mu}">배수</text>`;
+  // 막대
+  const gw = cw * 0.72, bw = bars.length ? Math.min(24, gw / bars.length) : 0, g0 = bars.length * bw / 2;
+  bars.forEach((k, bi) => { const c = admCol(k), delta = k === "dS" || k === "dG";
+    days.forEach((d, i) => { const v = d[k], y0 = Math.min(Z, yM(v)), hh = Math.max(1, Math.abs(yM(v) - Z)), x = cx(i) - g0 + bi * bw;
+      h += `<rect x="${(x + 1).toFixed(1)}" y="${y0.toFixed(1)}" width="${(bw - 2).toFixed(1)}" height="${hh.toFixed(1)}" rx="2" fill="${c}" fill-opacity="${delta ? 0.3 : 0.9}" stroke="${c}" stroke-width="${delta ? 1.4 : 0}"/>`;
+      if (bars.length === 1) h += `<text x="${cx(i)}" y="${(v >= 0 ? y0 - 5 : y0 + hh + 12).toFixed(1)}" text-anchor="middle" font-size="10.5" class="num" fill="${ink}">${delta ? sd(v) : k$(v)}</text>`; }); });
+  // 선 (값이 없는 날은 끊는다)
+  lines.forEach(k => { const c = admCol(k); let seg = [];
+    const flush = () => { if (seg.length > 1) h += `<polyline points="${seg.join(" ")}" fill="none" stroke="${c}" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>`; seg = []; };
+    days.forEach((d, i) => { const v = d[k]; if (v == null) { flush(); return; } seg.push(cx(i).toFixed(1) + "," + yR(v).toFixed(1)); }); flush();
+    days.forEach((d, i) => { const v = d[k]; if (v == null) return; const y = yR(v), out = v > rHi || v < rLo, tc = k === "inc" ? ({up: css("--up"), down: css("--down"), warnc: css("--warn"), muted: mu})[d.q.c] : ink;
+      h += `<circle cx="${cx(i)}" cy="${y.toFixed(1)}" r="3.6" fill="${c}" stroke="${css("--surface")}" stroke-width="1.4"/>
+        <text x="${cx(i)}" y="${(k === "inc" ? y + 15 : y - 8).toFixed(1)}" text-anchor="middle" font-size="11" font-weight="700" class="num" fill="${tc}" stroke="${css("--surface")}" stroke-width="3" paint-order="stroke">${v.toFixed(2)}${out ? (v > rHi ? "▲" : "▼") : ""}</text>`; }); });
+  // 아래 줄: 소재 수, 목표 ROI 변경
+  let ty = 282;
+  if (on("cnt")) { h += `<text x="0" y="${ty}" font-size="10.5" fill="${mu}">소재 수</text>`; days.forEach((d, i) => { h += `<text x="${cx(i)}" y="${ty}" text-anchor="middle" font-size="10.5" class="num" fill="${mu}">${d.cnt}개</text>`; }); ty += 18; }
+  if (days.some(d => d.tr.length)) { h += `<text x="0" y="${ty}" font-size="10.5" font-weight="600" fill="${css("--warn")}">목표 ROI</text>`;
+    days.forEach((d, i) => { if (!d.tr.length) return; h += `<line x1="${cx(i)}" x2="${cx(i)}" y1="26" y2="${yB + 6}" stroke="${css("--warn")}" stroke-width="1.2" stroke-dasharray="3 3" opacity=".7"/><text x="${cx(i)}" y="${ty}" text-anchor="middle" font-size="10.5" font-weight="700" class="num" fill="${css("--warn")}">${name || d.tr.length === 1 ? d.tr.map(t => `${t.from}→${t.to}`).join(" ") : d.tr.length + "건"}</text>`; }); }
+  days.forEach((d, i) => { h += `<rect x="${X0 + cw * i}" y="0" width="${cw}" height="${H}" fill="transparent" data-tip="<b>${md(d.k)}(${DOW(d.k)})</b><br>광고비 ${usd(d.spend)} (전날 대비 ${sd(d.dS)})<br>광고 매출 ${usd(d.gmv)} (전날 대비 ${sd(d.dG)})<br>ROI ${d.roi == null ? "-" : d.roi.toFixed(2)} · 증분 ROAS ${d.q.t} · 소재 ${d.cnt}개<br>${d.q.why}${d.tr.length ? "<br>목표 ROI 변경: " + d.tr.map(t => `${name ? "" : t.name + " "}${t.from} → ${t.to}`).join(", ") : ""}"/>`; });
+  const sw = (k, kind) => kind === "line" ? `<i style="display:inline-block;width:14px;height:3px;border-radius:2px;background:${admCol(k)};vertical-align:middle;margin-right:5px"></i>` : kind === "bar" ? `<i style="display:inline-block;width:10px;height:10px;border-radius:2px;background:${admCol(k)};opacity:${k === "dS" || k === "dG" ? 0.45 : 1};vertical-align:-1px;margin-right:5px"></i>` : "";
+  const chips = ADM_ALL.map(([k, t, kind]) => `<button class="chip" type="button" data-adm="${k}" aria-pressed="${on(k)}">${sw(k, kind)}${t}</button>`).join("");
+  return `<div><div class="bar" style="align-items:center"><h4 style="margin:0;font-size:14px">최근 14일 일별 추이 <span class="note" style="font-weight:400">· 지표를 누르면 같은 그래프에 겹쳐 보입니다 · 막대는 금액(왼쪽), 선은 배수(오른쪽)</span></h4></div>
     <div class="pchips" style="margin-top:6px">${chips}</div>
-    ${any ? `<div style="overflow-x:auto;margin-top:8px;direction:rtl"><svg viewBox="0 0 ${W} ${H}" width="100%" style="min-width:760px;display:block;direction:ltr" role="img" aria-label="최근 14일 일별 광고 지표">${head}${body}${tips}</svg></div>` : `<p class="note" style="margin:10px 0 0">위에서 지표를 하나 이상 골라 주세요.</p>`}
-    ${ADM.has("inc") ? `<p class="note" style="margin:4px 0 0">증분 ROAS = 매출 증감 ÷ 광고비 증감. 광고비를 늘린 날은 2 이상이면 초록, 줄인 날은 잃은 매출이 적을수록 초록입니다. 광고비와 매출이 반대로 움직인 날은 음수입니다(색으로 좋고 나쁨을 구분). 광고비 변화가 $20 미만인 날은 계산하지 않습니다. 보라색 칸은 기준일, 점선 칸은 비교일입니다.</p>` : ""}</div>`;
+    ${bars.length + lines.length + (on("cnt") ? 1 : 0) ? `<div style="overflow-x:auto;margin-top:8px;direction:rtl"><svg viewBox="0 0 ${W} ${H}" width="100%" style="min-width:820px;display:block;direction:ltr" role="img" aria-label="최근 14일 일별 광고 지표">${h}</svg></div>` : `<p class="note" style="margin:10px 0 0">위에서 지표를 하나 이상 골라 주세요.</p>`}
+    <p class="note" style="margin:4px 0 0">증분 ROAS = 전날 대비 매출 증감 ÷ 광고비 증감. 광고비와 매출이 반대로 움직이면 음수라 0선 아래로 내려갑니다. 광고비 변화가 $20 미만인 날은 계산하지 않아 선이 끊깁니다. 숫자 색은 좋음(초록)·나쁨(빨강)입니다. 색칠된 칸은 보는 날, 점선 칸은 비교한 날입니다.</p></div>`;
 }
 function todoCard(kind, list, pref, showProd) {
-  const [title, verb, desc, val, unit] = TODO[kind];
+  const [title, verb, desc, val, unit] = TODO()[kind];
   const sum = list.reduce((s2, c) => s2 + val(c), 0), top = list.slice(0, 30);
   const m = more(top.map((c, i) => crow(c, pref + i, kind === "watch" ? "delta" : "roi", showProd)), 10, 10);
   return `<div class="tcard ${kind}"><h4><span>${title}<em>${list.length}개 · ${unit} ${usd(sum)}</em></span>${list.length && kind !== "watch" ? copyBtn(list.map(c => c.cid).join("\n"), `ID ${list.length}개 모두 복사`) : ""}</h4>
@@ -1162,39 +1283,40 @@ function drawAdTop() {
   const why = sb >= 1 && sa >= 1 ? ` 광고비가 ${sa >= sb ? "늘어서" : "줄어서"} <b class="${cls(eS)}">${sd(eS)}</b>, ${Math.abs(r1 - r0) < 0.03 ? `효율(ROI ${r1.toFixed(2)})은 거의 같습니다.` : `효율(ROI ${r0.toFixed(2)} → ${r1.toFixed(2)})이 ${r1 >= r0 ? "올라서" : "떨어져서"} <b class="${cls(eR)}">${sd(eR)}</b>.`}` : "";
   const name = ADP ? adName(ADP) : "";
   const tr = (D.raw.troi || []).filter(t => t.date >= addD(D.A[1], -6) && t.date <= D.A[1]).map(t => ({...t, name: TROI_MAP[t.product] || t.product})).filter(t => !ADP || t.name === name);
-  const trTxt = tr.length ? `<div class="why" style="margin:0"><b>목표 ROI 변경 (최근 7일)</b> · ${tr.slice(-6).map(t => `${ADP ? "" : t.name + " "}${md(t.date)} ${t.from} → ${t.to}`).join(" · ")}</div>` : "";
+  const trTxt = tr.length ? `<div class="why" style="margin:0"><b>목표 ROI 변경 (최근 1주)</b> · ${tr.slice(-6).map(t => `${ADP ? "" : t.name + " "}${md(t.date)} ${t.from} → ${t.to}`).join(" · ")}</div>` : "";
   $("#adtop").innerHTML = `<div class="box" style="display:flex;flex-direction:column;gap:12px">
     <div class="pchips" id="adp"><button class="chip" type="button" data-adp="" aria-pressed="${!ADP}">전체</button>${G.map(x => `<button class="chip" type="button" data-adp="${x.pid}" aria-pressed="${ADP === x.pid}">${x.name}</button>`).join("")}</div>
-    <div class="say" style="font-size:15px">${name ? `<b>${name}</b> ` : ""}광고 매출 ${usd(gb)} → ${usd(ga)} <b class="num ${cls(dG)}">${sd(dG)}</b>.${why}${kill.length ? ` 7일 내내 손해인 소재 <b>${kill.length}개</b>에 최근 7일간 <b class="num down">${usd(k7)}</b>를 썼습니다.` : " 7일 내내 손해인 소재는 없습니다."}</div>
+    <div class="say" style="font-size:15px">${name ? `<b>${name}</b> ` : ""}광고 매출 ${usd(gb)} → ${usd(ga)} <b class="num ${cls(dG)}">${sd(dG)}</b>.${why}${kill.length ? ` ${WD()} 내내 손해인 소재 <b>${kill.length}개</b>에 최근 ${WD()}간 <b class="num down">${usd(k7)}</b>를 썼습니다.` : ` ${WD()} 내내 손해인 소재는 없습니다.`}</div>
     ${trTxt}
     <div class="adk">
       <div><div class="t">광고비${per}</div><div class="v">${usd(sa)}</div><div class="s">비교 ${usd(sb)} · ${sd(sa - sb)}</div></div>
       <div><div class="t">광고 매출${per}</div><div class="v">${usd(ga)}</div><div class="s">비교 ${usd(gb)} · <span class="${cls(dG)}">${sd(dG)}</span></div></div>
-      <div><div class="t">ROI (매출 ÷ 광고비)</div><div class="v">${r1.toFixed(2)}</div><div class="s">비교 ${r0.toFixed(2)} · 최근 7일 ${r7.toFixed(2)}</div></div>
+      <div><div class="t">ROI (매출 ÷ 광고비)</div><div class="v">${r1.toFixed(2)}</div><div class="s">비교 ${r0.toFixed(2)} · 최근 ${WD()} ${r7.toFixed(2)}</div></div>
       ${(() => { const q = incr(sa - sb, dG); return `<div data-tip="${q.why}"><div class="t">증분 ROAS (비교 대비)</div><div class="v ${q.c === "up" || q.c === "down" ? q.c : ""}"${q.c === "warnc" ? ' style="color:var(--warn)"' : ""}>${q.t}</div><div class="s">광고비 ${sd(sa - sb)} · 매출 ${sd(dG)}</div></div>`; })()}
-      <div class="leak"><div class="t">7일 내내 손해인 소재</div><div class="v">${usd(k7)}</div><div class="s">7일 광고비 · 소재 ${kill.length}개 · 기준일 ${usd(M.kill.s)}</div></div>
+      <div class="leak"><div class="t">${WD()} 내내 손해인 소재</div><div class="v">${usd(k7)}</div><div class="s">${WD()} 광고비 · 소재 ${kill.length}개 · 기준일 ${usd(M.kill.s)}</div></div>
     </div>
     ${incrChart(L, name)}
-    <div><div class="t note">기준일 광고비가 어떤 소재에 쓰였나 (판정은 최근 7일 ROI)</div>
-      <div class="mix">${GC.map(([k, t, c]) => M[k].s > 0 ? `<i data-tip="${t}<br>광고비 ${usd(M[k].s)} (${Math.round(M[k].s / sa * 100)}%) · 소재 ${M[k].n}개" style="width:${(M[k].s / sa * 100).toFixed(1)}%;background:var(${c})"></i>` : "").join("")}</div>
-      <div class="mixl">${GC.map(([k, t, c, d]) => `<div><i style="background:var(${c})"></i><b>${t}</b> <b class="num">${usd(M[k].s)}</b> <span class="note">${sa ? Math.round(M[k].s / sa * 100) : 0}% · ${M[k].n}개</span><small>${d}</small></div>`).join("")}</div>
+    <div><div class="t note">기준일 광고비가 어떤 소재에 쓰였나 (판정은 최근 ${WD()} ROI)</div>
+      <div class="mix">${GC().map(([k, t, c]) => M[k].s > 0 ? `<i data-tip="${t}<br>광고비 ${usd(M[k].s)} (${Math.round(M[k].s / sa * 100)}%) · 소재 ${M[k].n}개" style="width:${(M[k].s / sa * 100).toFixed(1)}%;background:var(${c})"></i>` : "").join("")}</div>
+      <div class="mixl">${GC().map(([k, t, c, d]) => `<div><i style="background:var(${c})"></i><b>${t}</b> <b class="num">${usd(M[k].s)}</b> <span class="note">${sa ? Math.round(M[k].s / sa * 100) : 0}% · ${M[k].n}개</span><small>${d}</small></div>`).join("")}</div>
     </div></div>
+    <div class="box" style="margin-top:12px;padding:10px 14px">${ruleBox()}</div>
     <div class="todo" style="margin-top:12px">${todoCard("kill", kill, "ak-", !ADP)}${todoCard("boost", bst, "ab-", !ADP)}${todoCard("watch", wat, "aw-", !ADP)}</div>`;
-  const T = $("#adtop"); bindCopy(T); bindMore(T); bindTips(T);
+  const T = $("#adtop"); bindCopy(T); bindMore(T); bindTips(T); bindRule(T); bindCk(T);
   T.querySelectorAll("[data-open]").forEach(b => b.onclick = () => openDetail(b.dataset.open));
   T.querySelectorAll("[data-adp]").forEach(b => b.onclick = () => { ADP = b.dataset.adp; drawCView(); });
   T.querySelectorAll("[data-adm]").forEach(b => b.onclick = () => { const k = b.dataset.adm; ADM.has(k) ? ADM.delete(k) : ADM.add(k);
-    try { localStorage.setItem("adMetrics", JSON.stringify([...ADM])); } catch (e) {}
+    try { localStorage.setItem("adMetrics2", JSON.stringify([...ADM])); } catch (e) {}
     drawAdTop(); });
 }
 function drawAds() {
   if (ADP || ADQ) { drawAdProd(); return; }
-  $("#lgd").textContent = "제품별 광고 성과"; $("#lgdNote").textContent = "광고비 많이 쓴 순서. 막대의 빨간 부분이 7일 내내 손해인 소재에 쓴 광고비입니다. 줄을 누르면 그 제품만 봅니다.";
+  $("#lgd").textContent = "제품별 광고 성과"; $("#lgdNote").textContent = `광고비 많이 쓴 순서. 막대의 빨간 부분이 ${WD()} 내내 손해인 소재에 쓴 광고비입니다. 줄을 누르면 그 제품만 봅니다.`;
   const items = adGroups(), mx = Math.max(1, ...items.map(x => x.t));
   $("#cview").innerHTML = `<div class="bar" style="margin-bottom:6px">${adqBox()}<span class="note">영상 ID로 전체 제품에서 소재를 찾습니다</span></div><div class="plist"><div class="phead"><span>제품</span><span class="n">광고비</span><span>어디에 쓰였나</span><span>ROI (비교)</span><span class="n">매출 변화</span><span class="n">할 일</span><span></span></div>` + (items.length ? items.map(x => `<button class="prow" type="button" data-pid="${x.pid}">
       <span class="nm" title="${x.name}">${x.name}</span>
       <span class="n sp">${usd(x.t)}</span>
-      <div class="bar2"><div class="track" style="width:${Math.max(4, x.t / mx * 100).toFixed(1)}%">${GC.map(([k, t, c]) => x.m[k] > 0 ? `<i data-tip="${x.name} · ${t}<br>광고비 ${usd(x.m[k])} (${Math.round(x.m[k] / x.t * 100)}%)" style="width:${(x.m[k] / x.t * 100).toFixed(1)}%;background:var(${c})"></i>` : "").join("")}</div></div>
+      <div class="bar2"><div class="track" style="width:${Math.max(4, x.t / mx * 100).toFixed(1)}%">${GC().map(([k, t, c]) => x.m[k] > 0 ? `<i data-tip="${x.name} · ${t}<br>광고비 ${usd(x.m[k])} (${Math.round(x.m[k] / x.t * 100)}%)" style="width:${(x.m[k] / x.t * 100).toFixed(1)}%;background:var(${c})"></i>` : "").join("")}</div></div>
       <span class="roi"><span class="rchip ${roiGrade(x.ga, x.t)}">ROI ${roiTxt(x.ga, x.t)}</span><small>${roiTxt(x.gb, x.sb)}</small></span>
       <span class="n dl"><b class="${cls(x.d)}">${sd(x.d)}</b></span>
       <span class="n pact"><b class="k">KILL ${x.nk}</b> · <b class="b">부스팅 ${x.nb}</b> · <b class="w">확인 ${x.nw}</b></span><span class="go">›</span></button>`).join("") : `<p class="note">광고 소재가 없습니다.</p>`) + `</div>`;
@@ -1224,36 +1346,37 @@ function sp2(c) {
 }
 function drawAdProd() {
   const L = D.cre.filter(inP), name = ADP ? adName(ADP) : "전체 제품", E = D.A[1], qf = adqMatch(), allP = !ADP;
-  $("#lgd").textContent = name + (qf ? " · 검색 결과" : " · 소재 전체"); $("#lgdNote").textContent = qf ? "검색한 소재는 광고비·매출이 없어도 모두 보여줍니다. 열 제목을 누르면 정렬됩니다." : "최근 7일에 광고비 $1 이상이거나 매출 $1 이상인 소재입니다. 열 제목을 누르면 정렬됩니다.";
+  $("#lgd").textContent = name + (qf ? " · 검색 결과" : " · 소재 전체"); $("#lgdNote").textContent = qf ? "검색한 소재는 광고비·매출이 없어도 모두 보여줍니다. 열 제목을 누르면 정렬됩니다." : `최근 ${WD()}에 광고비 $1 이상이거나 매출 $1 이상인 소재입니다. 열 제목을 누르면 정렬됩니다.`;
   const T30 = (D.raw.topCreators || []).slice(0, 30);
   const crs = T30.filter(t => t.topProducts[0] && t.topProducts[0].pid === ADP).map(t => ({t, st: tcStatus(t, E)})).filter(x => x.st.stop || x.st.slow);
   const sp = ageSplit(L), GO = {kill: 0, warn: 1, good: 2, best: 3};
   const act = qf ? L.filter(qf) : L.filter(c => c.s7 >= 1 || c.g7 >= 1);
-  const F = {all: () => true, kill: c => grade(c) === "kill", warn: c => grade(c) === "warn", good: c => grade(c) === "good" || grade(c) === "best", boost, watch, new: c => ageOf(c) === "new"};
-  const FL = [["all", "전체"], ["kill", "KILL 검토"], ["warn", "주의"], ["good", "좋음 이상"], ["boost", "부스팅 권장"], ["watch", "확인 필요"], ["new", "신규 (7일 이내)"]];
+  const F = {all: () => true, kill: c => grade(c) === "kill", warn: c => grade(c) === "warn", good: c => grade(c) === "good" || grade(c) === "best", boost, watch, new: c => ageOf(c) === "new",
+    bon: c => { const x = boostInfo(c); return !!x && x.on; }, killed: c => !!killInfo(c), leak: c => { const k = killInfo(c); return !!k && k.after >= 5; }, mine: c => !!ADDONE[c.cid]};
+  const FL = [["all", "전체"], ["kill", "KILL 검토"], ["warn", "주의"], ["good", "좋음 이상"], ["boost", "부스팅 권장"], ["watch", "확인 필요"], ["new", "신규 (1주 이내)"], ["bon", "부스트 중"], ["killed", "KILL됨 (시트)"], ["leak", "KILL 뒤에도 지출"], ["mine", "내가 처리함"]];
   if (!F[ADF]) ADF = "all";
   const KEY = {grade: c => (grade(c) in GO ? GO[grade(c)] : 9), label: c => c.label.toLowerCase(), posted: c => c.posted || "", s7: c => c.s7, g7: c => c.g7, roi: c => c.s7 >= 1 ? c.g7 / c.s7 : (c.g7 > 0 ? 1e9 : -1), sa: c => c.sa, ga: c => c.ga, dg: c => c.dg};
   const kf = KEY[ADS.k] || KEY.s7, rowsL = act.filter(F[ADF]).sort((a, b) => { const x = kf(a), y = kf(b); return (x < y ? -1 : x > y ? 1 : 0) * ADS.d || b.s7 - a.s7; });
   const th = (k, t, num, tip) => `<th class="${num ? "n " : ""}sortable" data-sort="${k}"${tip ? ` title="${tip}"` : ""} aria-sort="${ADS.k === k ? (ADS.d > 0 ? "ascending" : "descending") : "none"}">${t}<span class="ar">${ADS.k === k ? (ADS.d > 0 ? "▲" : "▼") : "↕"}</span></th>`;
   const rows = rowsL.map((c, i) => {
     const id = "td-" + i; NODES[id] = {type: "bead", lane: {id: "video", name: "AF 영상"}, sub: {name: c.name}, bead: {label: c.label, d: c.dg, kind: "creative", data: c}};
-    const gr = GRADE.find(z => z.k === grade(c)), age = c.posted ? Math.round((Date.parse(E) - Date.parse(c.posted)) / 86400000) : null;
-    return `<tr><td>${gr ? `<span class="tag ${gr.c}">${gr.t}</span>` : '<span class="note">-</span>'}${boost(c) ? ' <span class="tag new">부스팅 권장</span>' : ""}${watch(c) ? ' <span class="tag warn">확인 필요</span>' : ""}</td>
+    const gr = GRADE().find(z => z.k === grade(c)), age = c.posted ? Math.round((Date.parse(E) - Date.parse(c.posted)) / 86400000) : null;
+    return `<tr><td>${ck(c)}</td><td style="white-space:normal;min-width:150px">${gr ? `<span class="tag ${gr.c}">${gr.t}</span>` : '<span class="note">-</span>'}${boost(c) ? ' <span class="tag new">부스팅 권장</span>' : ""}${watch(c) ? ' <span class="tag warn">확인 필요</span>' : ""}${markTags(c)}</td>
       <td><a href="${vlink(c.cid, c.creator)}" target="_blank" rel="noopener">${c.label}</a>${qf ? vid(c) : ""}</td>${allP ? `<td>${esc(c.name || "기타")}</td>` : ""}
-      <td class="n">${c.posted ? md(c.posted) : "-"}${age != null && age >= 0 ? ` <span class="note">${age === 0 ? "당일" : age + "일 전"}</span>` : ""}</td>
+      <td class="n" style="white-space:nowrap">${c.posted ? `<span class="note">${md(c.posted)}</span> ` : ""}${ageBadge(c, E)}</td>
       <td>${sp2(c)}</td>
       <td class="n">${usd(c.s7)}</td><td class="n">${usd(c.g7)}</td><td class="n"><span class="rchip ${grade(c) || "none"}" style="min-width:52px">${roiTxt(c.g7, c.s7)}</span></td>
       <td class="n">${usd(c.sa)}</td><td class="n">${usd(c.ga)}</td><td class="n"><b class="${cls(c.dg)}">${sd(c.dg)}</b></td>
       <td>${idBtn(c)} <button class="chip" type="button" data-open="${id}">상세</button></td></tr>`; }).join("");
   $("#cview").innerHTML = `<div style="display:flex;flex-direction:column;gap:12px">
-    ${allP ? "" : `<div class="agebar">${["new", "mid", "old"].map(k => `<div class="age"><div class="t">${AGE[k]} 소재 ${sp[k].n}개 <span class="note">(${k === "new" ? "7일 이내" : k === "mid" ? "8~30일" : "30일 넘음"})</span></div><div class="v ${cls(sp[k].d)}">${sd(sp[k].d)}</div><div class="s">매출 변화 · 광고비 ${sd(sp[k].s)}</div></div>`).join("")}</div>`}
+    ${allP ? "" : `<div class="agebar">${["new", "mid", "old"].map(k => `<div class="age"><div class="t">${AGE[k]} 소재 ${sp[k].n}개 <span class="note">(${k === "new" ? "1주 이내" : k === "mid" ? "8~30일" : "30일 넘음"})</span></div><div class="v ${cls(sp[k].d)}">${sd(sp[k].d)}</div><div class="s">매출 변화 · 광고비 ${sd(sp[k].s)}</div></div>`).join("")}</div>`}
     ${crs.length && !allP ? `<div class="why" style="margin:0"><b>이 제품이 주력인 TOP 30 크리에이터 중 멈추거나 둔화</b> · ${crs.map(({t, st}) => `<a href="https://www.tiktok.com/@${t.h}" target="_blank" rel="noopener">@${t.h}</a> <span class="note">${st.label[0]}${t.lastPost ? ", 마지막 포스팅 " + md(t.lastPost) : ""}</span>`).join(" · ")}</div>` : ""}
     <div class="bar">${adqBox()}${qf ? `<button class="chip" type="button" id="adqx">검색 지우기</button>` : ""}<span class="note">${qf ? `${act.length}개 찾음` : ""}</span></div>
     <div class="bar"><div class="pchips">${FL.map(([k, t]) => `<button class="chip" type="button" data-adf="${k}" aria-pressed="${ADF === k}">${t} ${act.filter(F[k]).length}</button>`).join("")}</div>
       <div class="lgd"><span><i style="background:var(--c-afl);height:3px;width:14px;vertical-align:middle"></i>광고비</span><span><i style="background:var(--c-video);height:3px;width:14px;vertical-align:middle"></i>매출</span><span>${rowsL.length ? copyBtn(rowsL.map(c => c.cid).join("\n"), `보이는 ${rowsL.length}개 ID 복사`) : ""}</span></div></div>
-    <div class="ctable"><table class="mini adt"><thead><tr>${th("grade", "판정")}${th("label", "소재")}${allP ? "<th>제품</th>" : ""}${th("posted", "포스팅", 1)}<th>14일 광고비 · 매출</th>${th("s7", "7일 광고비", 1)}${th("g7", "7일 매출", 1)}${th("roi", "7일 ROI", 1)}${th("sa", "기준일 광고비", 1)}${th("ga", "기준일 매출", 1)}${th("dg", "매출 변화", 1, "기준 기간 매출 − 비교 기간 매출")}<th></th></tr></thead>
-      <tbody>${rows || `<tr><td colspan="12" class="note">${qf ? "검색한 영상 ID나 크리에이터에 해당하는 광고 소재가 없습니다. 최근 14일 안에 광고 기록이 있는 소재만 찾을 수 있습니다." : "해당 소재가 없습니다."}</td></tr>`}</tbody></table></div></div>`;
-  const V = $("#cview"); bindCopy(V); bindTips(V);
+    <div class="ctable"><table class="mini adt"><thead><tr><th><input type="checkbox" id="adckAll" aria-label="보이는 소재 모두 선택" title="보이는 소재 모두 선택"></th>${th("grade", "판정 · 처리")}${th("label", "소재")}${allP ? "<th>제품</th>" : ""}${th("posted", "포스팅", 1)}<th>14일 광고비 · 매출</th>${th("s7", `${WD()} 광고비`, 1)}${th("g7", `${WD()} 매출`, 1)}${th("roi", `${WD()} ROI`, 1)}${th("sa", "기준일 광고비", 1)}${th("ga", "기준일 매출", 1)}${th("dg", "매출 변화", 1, "기준 기간 매출 − 비교 기간 매출")}<th></th></tr></thead>
+      <tbody>${rows || `<tr><td colspan="13" class="note">${qf ? "검색한 영상 ID나 크리에이터에 해당하는 광고 소재가 없습니다. 최근 14일 안에 광고 기록이 있는 소재만 찾을 수 있습니다." : "해당 소재가 없습니다."}</td></tr>`}</tbody></table></div></div>`;
+  const V = $("#cview"); bindCopy(V); bindTips(V); bindCk(V); drawAdBar();
   V.querySelectorAll("[data-open]").forEach(b => b.onclick = e => { e.preventDefault(); openDetail(b.dataset.open); });
   V.querySelectorAll("[data-adf]").forEach(b => b.onclick = () => { ADF = b.dataset.adf; drawAdProd(); });
   bindAdq(); if ($("#adqx")) $("#adqx").onclick = () => { ADQ = ""; ADF = "all"; drawAds(); };
