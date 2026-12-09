@@ -86,21 +86,21 @@ async function loadD1(q, rule) {
     o.gmv = (o.gmv || 0) + g; o.items = (o.items || 0) + ((d.total || {}).items_sold || 0); o[k] = (o[k] || 0) + g; o[k + "Af"] = (o[k + "Af"] || 0) + af; o.pv = (o.pv || 0) + ((d.traffic || {}).page_views || 0); });
   out.products = Object.entries(prod).map(([id, e]) => ({ id, name: names[id] || id, a: rObj(e.a), b: rObj(e.b) })).filter(x => (x.a.gmv || 0) + (x.b.gmv || 0) > 0)
     .sort((x, y) => Math.max(y.a.gmv || 0, y.b.gmv || 0) - Math.max(x.a.gmv || 0, x.b.gmv || 0)).slice(0, 35);
-  out.products설명 = "gmv 제품 매출, live·video·card 채널별 매출, liveAf·videoAf·cardAf 는 그중 제휴(AF) 몫(나머지가 셀러 몫), pv 상품 페이지 조회";
+  out.products설명 = "gmv 제품 매출, live·video·card 채널별 매출, liveAf·videoAf·cardAf 는 그중 제휴(AF) 주문 금액(추정치라 채널 매출보다 조금 클 수 있다. 그럴 땐 거의 전부 제휴로 본다), pv 상품 페이지 조회";
   // 광고: 캠페인 · 소재
   const cname = {}; [...item.a, ...item.b].forEach(x => { if (x["캠페인명"]) cname[x["캠페인ID"]] = x["캠페인명"]; });
   const agg = (R, key) => { const m = {}; R.forEach(x => { const k = x[key]; if (!k) return; const o = m[k] = m[k] || { spend: 0, gmv: 0, orders: 0, camp: x["캠페인ID"] }; o.spend += num(x["지출금액"]); o.gmv += num(x["총매출(GMV)"]); o.orders += num(x["주문수"]); }); return m; };
   const tot = R => { const o = { spend: 0, gmv: 0, orders: 0 }; R.forEach(x => { o.spend += num(x["지출금액"]); o.gmv += num(x["총매출(GMV)"]); o.orders += num(x["주문수"]); }); return { ...rObj(o), roi: o.spend ? r2(o.gmv / o.spend) : undefined }; };
   out.ads = { a: tot(camp.a), b: tot(camp.b) };
   const ca = agg(camp.a, "캠페인ID"), cb = agg(camp.b, "캠페인ID"), z = { spend: 0, gmv: 0, orders: 0 };
-  out.campaigns = [...new Set([...Object.keys(ca), ...Object.keys(cb)])].map(id => { const x = ca[id] || z, y = cb[id] || z; return { camp: cname[id] || id, sa: r2(x.spend), ga: r2(x.gmv), sb: r2(y.spend), gb: r2(y.gmv), roiA: x.spend ? r2(x.gmv / x.spend) : undefined, roiB: y.spend ? r2(y.gmv / y.spend) : undefined }; })
+  out.campaigns = [...new Set([...Object.keys(ca), ...Object.keys(cb)])].map(id => { const x = ca[id] || z, y = cb[id] || z; return { camp: cname[id] || "소재 없는 캠페인(라이브 광고로 추정) " + id, sa: r2(x.spend), ga: r2(x.gmv), sb: r2(y.spend), gb: r2(y.gmv), roiA: x.spend ? r2(x.gmv / x.spend) : undefined, roiB: y.spend ? r2(y.gmv / y.spend) : undefined }; })
     .filter(c => c.sa + c.sb > 0).sort((x, y) => (y.sa + y.sb) - (x.sa + x.sb)).slice(0, 40);
   const by = {}; if (aff) [...aff.a, ...aff.b].forEach(o => (o.skus || []).forEach(k => { if (k.content_id && k.creator_username) by[k.content_id] = k.creator_username; }));
   const ia = agg(item.a, "소재ID"), ib = agg(item.b, "소재ID");
   out.creatives = [...new Set([...Object.keys(ia), ...Object.keys(ib)])].map(id => { const x = ia[id] || z, y = ib[id] || z; return { cid: id, by: by[id], camp: cname[(ia[id] || ib[id]).camp], sa: r2(x.spend), ga: r2(x.gmv), sb: r2(y.spend), gb: r2(y.gmv) }; })
     .filter(c => c.sa + c.sb > 0).sort((x, y) => (y.sa + y.sb + (y.ga + y.gb) / 5) - (x.sa + x.sb + (x.ga + x.gb) / 5)).slice(0, 80);
   out.소재전체수 = new Set([...Object.keys(ia), ...Object.keys(ib)]).size;
-  out.광고설명 = "sa/sb 기간 a/b 광고비, ga/gb 광고매출. 이 데이터의 소재 값은 해당 기간 합계뿐이라 '최근 7일' 판정(rules)은 기간을 7일로 읽었을 때만 그대로 적용된다";
+  out.광고설명 = "소재 cid 가 '프로덕트카드'면 영상이 아닌 상품카드 광고다. sa/sb 기간 a/b 광고비, ga/gb 광고매출. 이 데이터의 소재 값은 해당 기간 합계뿐이라 '최근 7일' 판정(rules)은 기간을 7일로 읽었을 때만 그대로 적용된다";
   out.rules = { ...rule, 설명: RULE_NOTE };
   // 라이브
   const liveOf = R => R.map(d => { const S = d.sales_performance || {}, I = d.interaction_performance || {}; return { who: d.username, title: d.title || undefined, minutes: Math.round((+d.end_time - +d.start_time) / 60) || undefined, gmv: r2(num(S.gmv)), items: S.items_sold || 0, viewers: I.viewers, clicks: I.product_clicks }; })
