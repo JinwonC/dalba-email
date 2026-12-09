@@ -2,7 +2,10 @@
 //  POST /api/chat  { ctx: "<요약 JSON 문자열>", messages: [{role: "user"|"assistant", content}] }
 //  GET  /api/chat  → { ready }  (키가 설정돼 있는지)
 //  - 이 사이트 화면에서 보낸 요청만 받는다 (Origin 확인). 시트·D1을 직접 읽지 않으므로 빠르고, 쓰기 권한도 없다.
-//  환경변수: GEMINI_API_KEY (필수), GEMINI_MODEL (선택)
+//  환경변수: ANTHROPIC_API_KEY 가 있으면 Claude로 답한다 (CHAT_MODEL 로 모델 변경 가능).
+//            없으면 GEMINI_API_KEY 로 답한다 (GEMINI_MODEL 선택). 둘 중 하나는 있어야 한다.
+const SDK = require("@anthropic-ai/sdk");
+const Anthropic = SDK.Anthropic || SDK.default || SDK;
 const SYSTEM = `당신은 d'Alba 미국 TikTok Shop 팀의 데이터 분석 도우미입니다. 아래 [데이터]는 '매출 원인 지도' 화면이 지금 보여 주는 숫자를 요약한 것입니다.
 
 규칙
@@ -26,20 +29,48 @@ const SYSTEM = `당신은 d'Alba 미국 TikTok Shop 팀의 데이터 분석 도�
 
 module.exports = async (req, res) => {
   try {
-    const key = process.env.GEMINI_API_KEY;
-    if (req.method === "GET") { res.status(200).json({ ready: !!key }); return; }
+    const key = process.env.GEMINI_API_KEY, antKey = process.env.ANTHROPIC_API_KEY;
+    if (req.method === "GET") { res.status(200).json({ ready: !!(key || antKey), provider: antKey ? "claude" : key ? "gemini" : null }); return; }
     if (req.method !== "POST") { res.status(405).json({ error: "POST만 받습니다" }); return; }
     const host = String(req.headers.host || ""), from = String(req.headers.origin || req.headers.referer || "");
     let okFrom = false; try { okFrom = !!from && new URL(from).host === host; } catch (e) {}
     const agent = process.env.AGENT_SAVE_TOKEN && req.headers["x-agent-token"] === process.env.AGENT_SAVE_TOKEN;
     if (!okFrom && !agent) { res.status(403).json({ error: "이 사이트 화면에서만 쓸 수 있습니다" }); return; }
-    if (!key) { res.status(500).json({ error: "GEMINI_API_KEY가 설정되지 않았습니다" }); return; }
+    if (!key && !antKey) { res.status(500).json({ error: "ANTHROPIC_API_KEY 또는 GEMINI_API_KEY가 설정되지 않았습니다" }); return; }
     const b = typeof req.body === "string" ? JSON.parse(req.body || "{}") : (req.body || {});
     const ctx = String(b.ctx || "").slice(0, 300000);
     const msgs = (Array.isArray(b.messages) ? b.messages : []).filter(m => m && m.content).slice(-12)
       .map(m => ({ role: m.role === "assistant" ? "model" : "user", parts: [{ text: String(m.content).slice(0, 4000) }] }));
     while (msgs.length && msgs[0].role !== "user") msgs.shift();
     if (!ctx || !msgs.length || msgs[msgs.length - 1].role !== "user") { res.status(400).json({ error: "질문이 없습니다" }); return; }
+
+    if (antKey) {
+      // 규칙과 화면 데이터를 system에 두고 캐시한다: 같은 화면에서 이어 묻는 동안은 데이터가 같아서 다음 질문이 싸고 빠르다.
+      const client = new Anthropic({ timeout: 50000, maxRetries: 0 });
+      let out;
+      try {
+        out = await client.beta.messages.create({
+          model: process.env.CHAT_MODEL || "claude-opus-5-5", max_tokens: 4000,
+          betas: ["server-side-fallback-2026-07-01"], fallbacks: "default",
+          output_config: { effort: "low" },
+          system: [{ type: "text", text: SYSTEM }, { type: "text", text: "[데이터]\n" + ctx, cache_control: { type: "ephemeral" } }],
+          messages: msgs.map(m => ({ role: m.role === "model" ? "assistant" : "user", content: m.parts[0].text }))
+        });
+      } catch (e) {
+        const st = e && e.status;
+        console.error("chat error", st, e && e.message);
+        const msg = st === 401 ? "API 키가 올바르지 않습니다. Vercel의 ANTHROPIC_API_KEY를 확인해 주세요."
+          : st === 429 ? "지금 요청이 많습니다. 잠시 뒤에 다시 물어봐 주세요."
+          : /timed? ?out|abort/i.test(String(e && e.message)) ? "답변이 너무 오래 걸려 중단했습니다. 질문을 좁혀서 다시 물어봐 주세요."
+          : "AI 응답 오류" + (st ? " (" + st + ")" : "") + ". 잠시 뒤에 다시 시도해 주세요.";
+        res.status(st === 429 ? 429 : 502).json({ error: msg }); return;
+      }
+      if (out.stop_reason === "refusal") { res.status(200).json({ answer: "이 질문에는 답하기 어렵습니다. 다르게 물어봐 주세요.", model: out.model }); return; }
+      let text = (out.content || []).filter(c => c.type === "text").map(c => c.text).join("").trim();
+      if (!text) { res.status(502).json({ error: "답변을 받지 못했습니다. 다시 시도해 주세요." }); return; }
+      if (out.stop_reason === "max_tokens") text += "\n\n(답이 길어서 여기서 끊겼습니다. 이어서 물어봐 주세요.)";
+      res.status(200).json({ answer: text, model: out.model }); return;
+    }
 
     const model = process.env.GEMINI_MODEL || "gemini-3.6-flash";
     const ac = new AbortController(), timer = setTimeout(() => ac.abort(), 50000);
