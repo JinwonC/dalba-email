@@ -351,7 +351,7 @@ input.adck,#adckAll{width:16px;height:16px;accent-color:var(--ink);cursor:pointe
     </form>
   </div>
   <p class="note" id="periodNote"></p>
-  <div id="app"><div class="loading">시트에서 데이터를 불러오는 중…</div></div>
+  <div id="app"><div class="loading">데이터를 불러오는 중…</div></div>
 </div>
 <div class="tip" id="tip" hidden></div>
 <dialog class="dlg" id="dlg" aria-label="상세"><div style="display:flex;justify-content:flex-end"><button class="chip" type="button" id="dlgX">닫기</button></div><div class="card" id="dlgBody"></div></dialog>
@@ -407,6 +407,7 @@ function render(raw) {
   $("#periodNote").textContent = `${A[0] === A[1] ? md(A[0]) + "(" + DOW(A[0]) + ")" : md(A[0]) + "~" + md(A[1])} 매출을 ${B[0] === B[1] ? md(B[0]) + "(" + DOW(B[0]) + ")" : md(B[0]) + "~" + md(B[1])}와 비교합니다${D.norm ? " · 기간 길이가 달라 하루 평균으로 비교합니다" : ""}`;
   const shd = (raw.source && raw.source.sheetDates) || [];
   if (shd.length) $("#periodNote").innerHTML = esc($("#periodNote").textContent) + `<br><b>${shd.map(md).join(", ")}</b>은 TikTok API 데이터가 아직 없어 매출 시트 값으로 표시합니다.`;
+  if (raw.source && raw.source.degraded) $("#periodNote").innerHTML = `<b class="down">Cloudflare(TikTok API)를 읽지 못해 일부가 시트 값입니다. 숫자가 틀릴 수 있으니 <a href="javascript:location.reload()">다시 읽어</a> 주세요.</b><br>` + $("#periodNote").innerHTML;
   const est = (raw.source && raw.source.splitEst) || [];
   if (est.length) $("#periodNote").innerHTML += `<br><b>${est.map(md).join(", ")}</b>은 TikTok 유입별 데이터를 읽지 못해 제품별 브랜드 라이브·셀러 영상·상품카드 값이 추정치입니다. 새로고침하면 다시 읽습니다.`;
   const chans = [
@@ -2167,9 +2168,13 @@ $("#pform").onsubmit = e => {
 async function load() {
   const p = params(); fill(p);
   if (window.WHY_DATA) { const r = window.WHY_DATA; fill({a: r.periods.a[0], a2: r.periods.a[1], b: r.periods.b[0], b2: r.periods.b[1]}); render(r); return; }
-  $("#app").innerHTML = `<div class="loading">시트에서 데이터를 불러오는 중…</div>`;
+  $("#app").innerHTML = `<div class="loading">데이터를 불러오는 중…</div>`;
   const q = new URLSearchParams({a: p.a}); if (p.a2) q.set("a2", p.a2); if (p.b) { q.set("b", p.b); q.set("b2", p.b2 || p.b); }
-  try { const r = await fetch("/api/why?" + q).then(x => x.json()); if (r.error) throw new Error(r.error); fill({a: r.periods.a[0], a2: r.periods.a[1], b: r.periods.b[0], b2: r.periods.b[1]}); render(r); }
+  try { let r = await fetch("/api/why?" + q).then(x => x.json()); if (r.error) throw new Error(r.error);
+    // Cloudflare(TikTok API)를 못 읽어 시트 값이 섞인 응답이면 잠깐 뒤 다시 읽는다 (최대 2번). 시트 값은 틀린 날이 있다
+    for (let i = 0; i < 2 && r.source && r.source.degraded; i++) { $("#app").innerHTML = `<div class="loading">Cloudflare 응답이 늦어 다시 읽는 중… (${i + 1}/2)</div>`; await new Promise(z => setTimeout(z, 5000));
+      q.set("fresh", "1"); q.set("t", Date.now()); const r2 = await fetch("/api/why?" + q).then(x => x.json()).catch(() => null); if (r2 && !r2.error) r = r2; }
+    fill({a: r.periods.a[0], a2: r.periods.a[1], b: r.periods.b[0], b2: r.periods.b[1]}); render(r); }
   catch (e) { $("#app").innerHTML = `<div class="loading">데이터를 불러오지 못했습니다: ${e.message}<br>날짜가 시트에 입력돼 있는지 확인하고 다시 시도해 주세요.</div>`; }
 }
 const mq = matchMedia("(prefers-color-scheme: dark)");
