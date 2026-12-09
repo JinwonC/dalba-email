@@ -180,11 +180,19 @@ module.exports = async (req, res) => {
     const cc = { date: 0, cid: colIndex(cH, "캠페인ID"), spend: colIndex(cH, "지출금액"), orders: colIndex(cH, "주문수"), gmv: colIndex(cH, "총매출(GMV)"), pid: colIndex(cH, "PRODUCT ID") };
     const pidOfCamp = {};
     for (const r of av(2).slice(1)) if (r[1] && r[2]) pidOfCamp[String(r[1]).trim()] = String(r[2]).trim();
+    // PID 매칭 탭의 캠페인 ID가 '1.8678E+15'처럼 줄여 적힌 칸이 있다 → 전체 숫자 ID로 물어도 찾게 하고, 그래도 없으면 캠페인명으로 찾는다
+    const pidSci = [], pidOfName = {};
+    for (const r of av(2).slice(1)) { if (!r[2]) continue; const id = String(r[1] || "").trim(), m = id.match(/^(\d)\.(\d+)E\+(\d+)$/i);
+      if (m) pidSci.push({ k: id.toLowerCase(), n: m[2].length, pid: String(r[2]).trim() });
+      const nm = String(r[0] || "").replace(/\s/g, ""); if (nm && !pidOfName[nm]) pidOfName[nm] = String(r[2]).trim(); }
+    const campPid = (id, name) => { id = String(id || "").trim(); if (pidOfCamp[id]) return pidOfCamp[id];
+      if (/^\d{10,}$/.test(id)) { const hit = pidSci.filter(s => Number(id).toExponential(s.n) === s.k); if (hit.length === 1) return hit[0].pid; }
+      return pidOfName[String(name || "").replace(/\s/g, "")] || ""; };
     const ads = { a: { spend: 0, gmv: 0, liveSpend: 0, prodSpend: 0 }, b: { spend: 0, gmv: 0, liveSpend: 0, prodSpend: 0 } }, adByPid = {};
     for (const r of campRows.slice(1)) {
       const k = dkey(r[cc.date]); if (!k) continue;
       const sp = num(r[cc.spend]), gm = num(r[cc.gmv]);
-      const pid = String(r[cc.pid] || "").trim() || pidOfCamp[String(r[cc.cid] || "").trim()] || "";
+      const pid = String(r[cc.pid] || "").trim() || campPid(r[cc.cid]) || "";
       const ii = ti[k]; if (ii !== undefined) { trend.adSpend[ii] += sp; trend.adGmv[ii] += gm; if (!pid) trend.adLive[ii] += sp; }
       const p = per(k); if (!p) continue;
       ads[p].spend += sp; ads[p].gmv += gm; if (pid) ads[p].prodSpend += sp; else ads[p].liveSpend += sp;
@@ -253,7 +261,7 @@ module.exports = async (req, res) => {
       const cid = String(r[ci.cid] || "").trim(); if (!/^\d{6,}$/.test(cid)) continue;
       const camp = String(r[ci.camp] || "");
       const key = cid + "|" + camp;
-      const e = cre[key] || (cre[key] = { cid, camp, pid: pidOfCamp[String(r[ci.campId] || "").trim()] || "", a: { s: 0, g: 0, o: 0, i: 0, c: 0 }, b: { s: 0, g: 0, o: 0, i: 0, c: 0 }, ss: sDates.map(() => 0), sg: sDates.map(() => 0) });
+      const e = cre[key] || (cre[key] = { cid, camp, pid: campPid(r[ci.campId], camp), a: { s: 0, g: 0, o: 0, i: 0, c: 0 }, b: { s: 0, g: 0, o: 0, i: 0, c: 0 }, ss: sDates.map(() => 0), sg: sDates.map(() => 0) });
       if (sx !== undefined) { e.ss[sx] += num(r[ci.spend]); e.sg[sx] += num(r[ci.gmv]); }
       if (!p) continue;
       e[p].s += num(r[ci.spend]); e[p].g += num(r[ci.gmv]); e[p].o += num(r[ci.orders]); e[p].i += num(r[ci.imp]); e[p].c += num(r[ci.clk]);
