@@ -101,6 +101,8 @@ module.exports = async (req, res) => {
 
     // 2) 날짜 열만 먼저 읽어 기간 행 범위를 찾음 (큰 탭은 최근 행만)
     const creTail = Math.max(2, ((T.cre.gridProperties || {}).rowCount || 150000) - 150000);
+    // 광고(캠페인·소재)는 Cloudflare D1(TikTok API 원본)에서 먼저 읽는다. 실패하거나 기간이 모자라면 아래에서 시트로 돌아간다.
+    const d1P = q.ads === "sheet" || !process.env.DATA_API_KEY ? Promise.resolve(null) : adsFromD1(lo30, lo14, hi).catch(e => ({ error: String(e.message || e) }));
     const [mainCols, adsCols] = await Promise.all([
       sheets.spreadsheets.values.batchGet({ spreadsheetId: MAIN, ranges: [
         q1(T.prod, "A1:A"), q1(T.blive, "A1:BH"), T.alive ? q1(T.alive, "E1:E") : q1(T.prod, "A1:A1"), q1(T.ord, "A1:A"), q1(T.ord, "M1:O")] }),
@@ -114,7 +116,13 @@ module.exports = async (req, res) => {
     const aliveSpan = T.alive ? rowSpan(mv(2), 1, lo14, hi) : null;
     const ordSpan = rowSpan(mv(3), 1, lo30, hi);
     const creSpan = rowSpan(av(0), creTail, lo14, hi);
-    const avail = { prod: !!prodSpan, alive: !!aliveSpan, orders: !!ordSpan, creatives: !!creSpan };
+    // D1을 쓸 조건: 오류 없음 · 보려는 기간의 첫날부터 있음 · 시트에 있는 마지막 날짜까지 D1에도 있음
+    const d1 = await d1P;
+    const maxIn = (rows, col) => { let m = ""; for (const r of rows) { const k = dkey(r[col]); if (k && k >= lo14 && k <= hi && k > m) m = k; } return m; };
+    const sheetCampMax = maxIn(av(1).slice(1), 0), sheetCreMax = maxIn(av(0), 0);
+    const useD1 = !!(d1 && !d1.error && d1.campFirst && d1.campFirst <= lo30 && d1.itemFirst && d1.itemFirst <= lo14 && d1.campMax >= sheetCampMax && d1.itemMax >= sheetCreMax);
+    const adsWhy = !d1 ? (q.ads === "sheet" ? "요청" : "DATA_API_KEY 없음") : d1.error ? d1.error : useD1 ? "" : `D1 범위 부족 (캠페인 ${d1.campFirst}~${d1.campMax}, 소재 ${d1.itemFirst}~${d1.itemMax})`;
+    const avail = { prod: !!prodSpan, alive: !!aliveSpan, orders: !!ordSpan, creatives: useD1 ? d1.item.length > 0 : !!creSpan };
 
     // 3) 기간 행 본문 읽기
     const mr = [q1(T.prod, "A1:FV1")];
@@ -125,7 +133,7 @@ module.exports = async (req, res) => {
     if (trendSpan) { rangesMain.trend = mr.push(q1(T.prod, `A${trendSpan[0]}:AH${trendSpan[1]}`)) - 1; }
     const [mb, ab] = await Promise.all([
       sheets.spreadsheets.values.batchGet({ spreadsheetId: MAIN, ranges: mr }),
-      creSpan ? sheets.spreadsheets.values.batchGet({ spreadsheetId: ADS, ranges: [q1(T.cre, `A${creSpan[0]}:N${creSpan[1]}`)] }) : Promise.resolve(null)
+      creSpan && !useD1 ? sheets.spreadsheets.values.batchGet({ spreadsheetId: ADS, ranges: [q1(T.cre, `A${creSpan[0]}:N${creSpan[1]}`)] }) : Promise.resolve(null)
     ]);
     const mbv = i => (i >= 0 && mb.data.valueRanges[i] && mb.data.valueRanges[i].values) || [];
 
@@ -165,7 +173,10 @@ module.exports = async (req, res) => {
     }
 
     // ── 광고: 캠페인(상품/라이브 광고비) + PID 매칭 + TROI
-    const campRows = av(1), cH = campRows[0] || [];
+    // 시트 캠페인 탭의 PRODUCT ID 열은 D1에 없다 → 시트에서 캠페인ID별로 모아 두고 D1 행에 붙인다
+    const sheetCamp = av(1), sH = sheetCamp[0] || [], sPid = colIndex(sH, "PRODUCT ID"), sCid = colIndex(sH, "캠페인ID"), campPidSheet = {};
+    if (useD1 && sPid >= 0 && sCid >= 0) for (const r of sheetCamp.slice(1)) { const v = String(r[sPid] || "").trim(); if (v) campPidSheet[String(r[sCid] || "").trim()] = v; }
+    const campRows = useD1 ? [D1_CAMP_H, ...d1.camp.map(x => [x["날짜"], x["캠페인ID"], x["지출금액"], x["주문수"], x["총매출(GMV)"], x["ROI"], campPidSheet[String(x["캠페인ID"] || "").trim()] || ""])] : sheetCamp, cH = campRows[0] || [];
     const cc = { date: 0, cid: colIndex(cH, "캠페인ID"), spend: colIndex(cH, "지출금액"), orders: colIndex(cH, "주문수"), gmv: colIndex(cH, "총매출(GMV)"), pid: colIndex(cH, "PRODUCT ID") };
     const pidOfCamp = {};
     for (const r of av(2).slice(1)) if (r[1] && r[2]) pidOfCamp[String(r[1]).trim()] = String(r[2]).trim();
@@ -233,10 +244,10 @@ module.exports = async (req, res) => {
     });
 
     // ── 소재별 광고성과
-    const CR = (av(4)[0]) || [];
+    const CR = useD1 ? D1_ITEM_H : (av(4)[0]) || [];
     const ci = { date: 0, cid: colIndex(CR, "소재ID"), camp: colIndex(CR, "캠페인명"), campId: colIndex(CR, "캠페인ID"), spend: colIndex(CR, "지출금액"), orders: colIndex(CR, "주문수"), gmv: colIndex(CR, "총매출(GMV)"), imp: colIndex(CR, "상품노출수"), clk: colIndex(CR, "상품클릭수"), v6: colIndex(CR, "6초시청률") };
     const cre = {}, si = Object.fromEntries(sDates.map((k, i) => [k, i]));
-    for (const r of ((ab && ab.data.valueRanges[0].values) || [])) {
+    for (const r of (useD1 ? d1.item.map(x => D1_ITEM_H.map(k => x[k])) : ((ab && ab.data.valueRanges[0].values) || []))) {
       const k = dkey(r[0]); if (!k) continue;
       const p = per(k), sx = si[k]; if (!p && sx === undefined) continue;
       const cid = String(r[ci.cid] || "").trim(); if (!/^\d{6,}$/.test(cid)) continue;
@@ -307,7 +318,7 @@ module.exports = async (req, res) => {
       creatives, troi, boosts, kills, firstSales: cviews.firstSales, posters: cviews.posters, ...(cvErr ? { creatorViewsError: cvErr } : {}),
       brandLive: { a: blive.a, b: blive.b, lastBeforeA: lastPrev, daily: bday },
       afLive: creators,
-      source: { main: MAIN, ads: ADS, tabs: Object.fromEntries(Object.entries(T).map(([k, v]) => [k, v ? v.title : null])) }
+      source: { main: MAIN, ads: ADS, adsFrom: useD1 ? "d1" : "sheet", ...(adsWhy ? { adsNote: adsWhy } : {}), tabs: Object.fromEntries(Object.entries(T).map(([k, v]) => [k, v ? v.title : null])) }
     };
     MEM[ck] = { ts: Date.now(), val: out };
     send(res, out);
@@ -317,6 +328,28 @@ module.exports = async (req, res) => {
 };
 // 'Creative Boost' 탭 행(조정 일자, End Date, 캠페인명, 소재ID, 일 예산) → 최근 14일 창과 겹치는 조정만.
 // 소재별 14일 광고비·매출(같은 소재 ID의 모든 캠페인 합)을 함께 붙인다.
+// Cloudflare D1에서 광고 원본을 받는다 (시트의 '캠페인 광고성과' · '소재별 광고성과'와 같은 열 이름).
+//  캠페인은 30일, 소재는 14일. 소재는 행이 많아 날짜를 나눠 동시에 받는다.
+const D1_CAMP_H = ["날짜", "캠페인ID", "지출금액", "주문수", "총매출(GMV)", "ROI", "PRODUCT ID"];
+const D1_ITEM_H = ["날짜", "소재ID", "캠페인명", "캠페인ID", "지출금액", "주문수", "총매출(GMV)", "상품노출수", "상품클릭수", "6초시청률"];
+let D1_META = null;
+async function adsFromD1(lo30, lo14, hi) {
+  const { d1, d1Rows } = require("./d1.js");
+  if (!D1_META || Date.now() - D1_META.ts > 600000) {
+    const j = await d1("datasets"); const m = {}; for (const r of j.rows || []) m[r.dataset] = r; D1_META = { ts: Date.now(), m };
+  }
+  const mc = D1_META.m.ads_gmv_campaign, mi = D1_META.m.ads_gmv_item;
+  if (!mc || !mi) throw new Error("D1에 광고 데이터셋이 없습니다");
+  const out = { campFirst: mc.first, itemFirst: mi.first, camp: [], item: [], campMax: "", itemMax: "" };
+  if (mc.first > lo30 || mi.first > lo14) return out; // 기간이 모자라면 받지 않는다
+  const parse = r => (typeof r.data === "string" ? JSON.parse(r.data) : r.data) || {};
+  const chunks = []; for (let k = lo14; k <= hi; k = addDays(k, 3)) { const e = addDays(k, 2); chunks.push([k, e > hi ? hi : e]); }
+  const [camp, ...items] = await Promise.all([d1Rows("ads_gmv_campaign", lo30, hi), ...chunks.map(([f, t]) => d1Rows("ads_gmv_item", f, t))]);
+  out.camp = camp.map(parse); out.item = items.flat().map(parse);
+  for (const x of out.camp) { const k = dkey(x["날짜"]); if (k && k > out.campMax) out.campMax = k; }
+  for (const x of out.item) { const k = dkey(x["날짜"]); if (k && k > out.itemMax) out.itemMax = k; }
+  return out;
+}
 function buildBoosts(rows, cre, sDates, creatorOf, nameOf) {
   const w0 = sDates[0], byCid = {};
   for (const e of Object.values(cre)) {
