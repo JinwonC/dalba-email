@@ -351,7 +351,7 @@ async function adsFromD1(lo30, lo14, hi) {
   const out = { campFirst: mc.first, itemFirst: mi.first, camp: [], item: [], campMax: "", itemMax: "" };
   if (mc.first > lo30 || mi.first > lo14) return out; // 기간이 모자라면 받지 않는다
   const parse = r => (typeof r.data === "string" ? JSON.parse(r.data) : r.data) || {};
-  const chunks = []; for (let k = lo14; k <= hi; k = addDays(k, 3)) { const e = addDays(k, 2); chunks.push([k, e > hi ? hi : e]); }
+  const chunks = []; for (let k = lo14; k <= hi; k = addDays(k, 2)) { const e = addDays(k, 1); chunks.push([k, e > hi ? hi : e]); } // 이틀씩(약 3~4천 행) → 한 번에 한 쪽
   const [camp, ...items] = await Promise.all([d1Rows("ads_gmv_campaign", lo30, hi), ...chunks.map(([f, t]) => d1Rows("ads_gmv_item", f, t))]);
   out.camp = camp.map(parse); out.item = items.flat().map(parse);
   for (const x of out.camp) { const k = dkey(x["날짜"]); if (k && k > out.campMax) out.campMax = k; }
