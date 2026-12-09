@@ -154,6 +154,12 @@ section[data-panel]{display:flex;flex-direction:column;gap:12px}
 @media (prefers-reduced-motion: reduce){.stop::after{animation:none}}
 :root{--warn:#b87300} @media (prefers-color-scheme: dark){:root:not([data-theme="light"]){--warn:#f0b44a}} :root[data-theme="dark"]{--warn:#f0b44a}
 .tag.warn{border-color:var(--warn);color:var(--warn)}
+.fgroups{display:flex;flex-wrap:wrap;gap:10px 14px;align-items:stretch}
+.fg{display:flex;align-items:center;gap:10px;padding:8px 12px;border:1px solid var(--line);border-radius:12px;background:var(--surface)} .fg.sheet{background:var(--soft);border-style:dashed}
+.fg .ft{font-size:12px;font-weight:700;white-space:nowrap} .fg .ft small{display:block;font-weight:400;font-size:10.5px;color:var(--muted)}
+.fchip b{font-variant-numeric:tabular-nums} .fchip.k{color:var(--down);border-color:var(--down)} .fchip.w{color:var(--warn);border-color:var(--warn)} .fchip.g{color:var(--up);border-color:var(--up)} .fchip.b{color:var(--c-video);border-color:var(--c-video)}
+.fchip.k[aria-pressed="true"]{background:var(--down);color:#fff;border-color:var(--down)} .fchip.w[aria-pressed="true"]{background:var(--warn);color:#fff;border-color:var(--warn)} .fchip.g[aria-pressed="true"]{background:var(--up);color:#fff;border-color:var(--up)} .fchip.b[aria-pressed="true"]{background:var(--c-video);color:#fff;border-color:var(--c-video)}
+.fchip.alert{border-color:var(--down);color:var(--down);background:transparent;font-weight:600}
 .achip{font:inherit;font-size:12px;font-weight:600;line-height:1.5;padding:1px 8px;border-radius:999px;border:1px solid var(--line);background:var(--surface);color:var(--ink);cursor:pointer;white-space:nowrap;margin:1px 4px 1px 0;display:inline-block}
 .achip.k{border-color:var(--down);color:var(--down)} .achip.b{border-color:var(--up);color:var(--up)} .achip.t{border-color:var(--warn);color:var(--warn)} .achip.e{color:var(--muted)}
 .actt{width:100%;border-collapse:collapse;font-size:13px;min-width:760px} .actt th{font-size:11.5px;font-weight:600;color:var(--muted);text-align:left;padding:6px 8px;border-bottom:1px solid var(--line);white-space:nowrap}
@@ -611,8 +617,12 @@ function sheetMarks() {
 // 시트 KILL 탭에 적힌 소재: 끈 날짜와, 그 뒤에도 나간 광고비(최근 14일 안)
 function killInfo(c) {
   const k = sheetMarks().kill[c.cid]; if (!k || k.date > D.A[1]) return null;
-  if (k.reactDate && k.reactDate >= k.date || /^(y|o|yes|재|다시)/i.test(k.react || "")) return null; // 다시 켠 소재
-  const DT = D.raw.sparkDates || []; let after = 0; DT.forEach((d, i) => { if (d > k.date) after += c.spark.spend[i] || 0; });
+  const DT = D.raw.sparkDates || [];
+  // 다시 켠 소재: Reactivate 일자가 있거나 Reactivate 여부 칸에 무언가 적혀 있으면 (N, X, 아니오 제외)
+  const re = k.reactDate && k.reactDate >= k.date || (!!(k.react || "").trim() && !/^(n|x|no|아니|false|0|-)/i.test(k.react.trim()));
+  if (re) { const from = k.reactDate && k.reactDate >= k.date ? k.reactDate : k.date; let s = 0, g = 0; DT.forEach((d, i) => { if (d >= from) { s += c.spark.spend[i] || 0; g += c.spark.gmv[i] || 0; } });
+    return {date: k.date, react: true, reactDate: k.reactDate && k.reactDate >= k.date ? k.reactDate : "", s, g, after: 0}; }
+  let after = 0; DT.forEach((d, i) => { if (d > k.date) after += c.spark.spend[i] || 0; });
   return {date: k.date, after};
 }
 // 시트 Creative Boost 탭: 보는 날에 돌고 있는 부스트, 없으면 그 뒤에 시작하는 부스트
@@ -625,7 +635,8 @@ function boostInfo(c) {
 function markTags(c) {
   let h = ""; const b = boostInfo(c), k = killInfo(c), m = ADDONE[c.cid];
   if (b) h += ` <span class="tag ${b.on ? "new" : ""}" title="시트 Creative Boost 탭 기록">${b.on ? "부스트 중" : "부스트 예정"} ${md(b.from)}~${md(b.last)} · $${b.budget}/일</span>`;
-  if (k) h += k.after >= 5 ? ` <span class="tag bad" title="시트 Kill 탭에 ${k.date} 조정으로 적혀 있는데 그 뒤에도 광고비가 나갔습니다">KILL(${md(k.date)}) 뒤에도 광고비 ${usd(k.after)}</span>` : ` <span class="tag" title="시트 Kill 탭 기록">KILL됨 ${md(k.date)}</span>`;
+  if (k && k.react) h += ` <span class="tag" title="시트 Kill 탭에 ${k.date} KILL, 그 뒤 다시 켠 것으로 적혀 있습니다. 다시 켠 뒤 광고비 ${usd(k.s)} · 매출 ${usd(k.g)}">다시 켬${k.reactDate ? " " + md(k.reactDate) : ""} <span class="note">(KILL ${md(k.date)})</span>${k.s >= 1 ? ` · 이후 ROI ${(k.g / k.s).toFixed(2)}` : ""}</span>`;
+  else if (k) h += k.after >= 5 ? ` <span class="tag bad" title="시트 Kill 탭에 ${k.date} 조정으로 적혀 있는데 그 뒤에도 광고비가 나갔습니다">KILL(${md(k.date)}) 뒤에도 광고비 ${usd(k.after)}</span>` : ` <span class="tag" title="시트 Kill 탭 기록">KILL됨 ${md(k.date)}</span>`;
   if (m) { const inSheet = m.t === "kill" ? !!sheetMarks().kill[c.cid] : !!sheetMarks().bst[c.cid];
     h += ` <span class="tag ${inSheet ? "good" : "warn"}" title="${m.at}에 여기서 체크해 내려받은 소재입니다">${m.t === "kill" ? "KILL" : "부스팅"} 처리 ${md(m.at)} · ${inSheet ? "시트 확인 ✓" : "시트 미기입"}</span>`; }
   return h;
@@ -1440,8 +1451,15 @@ function drawAdProd() {
   const sp = ageSplit(L), GO = {kill: 0, warn: 1, good: 2, best: 3};
   const act = qf ? L.filter(qf) : L.filter(c => c.s7 >= 1 || c.g7 >= 1);
   const F = {all: () => true, kill: c => grade(c) === "kill", warn: c => grade(c) === "warn", good: c => grade(c) === "good" || grade(c) === "best", boost, watch, new: c => ageOf(c) === "new",
-    bon: c => { const x = boostInfo(c); return !!x && x.on; }, killed: c => !!killInfo(c), leak: c => { const k = killInfo(c); return !!k && k.after >= 5; }, mine: c => !!ADDONE[c.cid]};
-  const FL = [["all", "전체"], ["kill", "KILL 검토"], ["warn", "주의"], ["good", "좋음 이상"], ["boost", "부스팅 권장"], ["watch", "확인 필요"], ["new", "신규 (1주 이내)"], ["bon", "부스트 중"], ["killed", "KILL됨 (시트)"], ["leak", "KILL 뒤에도 지출"], ["mine", "내가 처리함"]];
+    bon: c => { const x = boostInfo(c); return !!x && x.on; }, killed: c => { const k = killInfo(c); return !!k && !k.react; }, react: c => { const k = killInfo(c); return !!k && !!k.react; }, leak: c => { const k = killInfo(c); return !!k && k.after >= 5; }, mine: c => !!ADDONE[c.cid]};
+  const cnt = k => act.filter(F[k]).length;
+  const fb = (k, t, c2, tip) => `<button class="chip fchip ${c2 || ""}" type="button" data-adf="${k}" aria-pressed="${ADF === k}"${tip ? ` title="${tip}"` : ""}>${t} <b>${cnt(k)}</b></button>`;
+  const FG = `<div class="fgroups">
+    <div class="fg"><span class="ft">자동 판정<small>위 판정 기준으로 계산</small></span><div class="pchips">${fb("all", "전체")}${fb("kill", "KILL 검토", "k")}${fb("warn", "주의", "w")}${fb("good", "좋음 이상", "g")}${fb("boost", "부스팅 권장", "b")}${fb("watch", "확인 필요", "w")}</div></div>
+    <div class="fg"><span class="ft">소재 나이<small>포스팅 1주 이내</small></span><div class="pchips">${fb("new", "신규")}</div></div>
+    <div class="fg sheet"><span class="ft">시트 기록<small>Kill · Creative Boost 탭</small></span><div class="pchips">${fb("bon", "부스트 중", "", "시트 Creative Boost 탭에 지금 돌고 있다고 적힌 소재")}${fb("killed", "KILL됨", "", "시트 Kill 탭에 적힌 소재")}${cnt("react") ? fb("react", "다시 켬", "", "KILL 뒤 다시 켰다고 시트 Reactivate 칸에 적힌 소재") : ""}</div></div></div>`;
+  const nLeak = cnt("leak"), sLeak = act.filter(F.leak).reduce((s2, c) => s2 + killInfo(c).after, 0), nMine = cnt("mine");
+  const FX = (nLeak || nMine || ADF === "leak" || ADF === "mine") ? `<div class="bar" style="gap:8px">${nLeak || ADF === "leak" ? `<button class="chip fchip alert" type="button" data-adf="${ADF === "leak" ? "all" : "leak"}" aria-pressed="${ADF === "leak"}">⚠ KILL로 적혀 있는데 그 뒤에도 광고비가 나간 소재 <b>${nLeak}개</b> · ${usd(sLeak)} ${ADF === "leak" ? "· 전체로 돌아가기" : "· 보기"}</button><span class="note">일부러 다시 켠 소재면 시트 Kill 탭의 Reactivate 칸에 적어 주세요. 그러면 '다시 켬'으로 바뀝니다.</span>` : ""}${nMine || ADF === "mine" ? `<button class="chip fchip" type="button" data-adf="${ADF === "mine" ? "all" : "mine"}" aria-pressed="${ADF === "mine"}" style="margin-left:auto">내가 내려받아 처리한 소재 <b>${nMine}개</b></button>` : ""}</div>` : "";
   if (!F[ADF]) ADF = "all";
   const KEY = {grade: c => (grade(c) in GO ? GO[grade(c)] : 9), label: c => c.label.toLowerCase(), posted: c => c.posted || "", s7: c => c.s7, g7: c => c.g7, roi: c => c.s7 >= 1 ? c.g7 / c.s7 : (c.g7 > 0 ? 1e9 : -1), sa: c => c.sa, ga: c => c.ga, dg: c => c.dg};
   const kf = KEY[ADS.k] || KEY.s7, rowsL = act.filter(F[ADF]).sort((a, b) => { const x = kf(a), y = kf(b); return (x < y ? -1 : x > y ? 1 : 0) * ADS.d || b.s7 - a.s7; });
@@ -1461,7 +1479,8 @@ function drawAdProd() {
     ${allP ? "" : `<div class="agebar">${["new", "mid", "old"].map(k => `<div class="age"><div class="t">${AGE[k]} 소재 ${sp[k].n}개 <span class="note">(${k === "new" ? "1주 이내" : k === "mid" ? "8~30일" : "30일 넘음"})</span></div><div class="v ${cls(sp[k].d)}">${sd(sp[k].d)}</div><div class="s">매출 변화 · 광고비 ${sd(sp[k].s)}</div></div>`).join("")}</div>`}
     ${crs.length && !allP ? `<div class="why" style="margin:0"><b>이 제품이 주력인 TOP 30 크리에이터 중 멈추거나 둔화</b> · ${crs.map(({t, st}) => `<a href="https://www.tiktok.com/@${t.h}" target="_blank" rel="noopener">@${t.h}</a> <span class="note">${st.label[0]}${t.lastPost ? ", 마지막 포스팅 " + md(t.lastPost) : ""}</span>`).join(" · ")}</div>` : ""}
     <div class="bar">${adqBox()}${qf ? `<button class="chip" type="button" id="adqx">검색 지우기</button>` : ""}<span class="note">${qf ? `${act.length}개 찾음` : ""}</span></div>
-    <div class="bar"><div class="pchips">${FL.map(([k, t]) => `<button class="chip" type="button" data-adf="${k}" aria-pressed="${ADF === k}">${t} ${act.filter(F[k]).length}</button>`).join("")}</div>
+    ${FG}${FX}
+    <div class="bar"><span class="note">${rowsL.length}개 표시</span>
       <div class="lgd"><span><i style="background:var(--c-afl);height:3px;width:14px;vertical-align:middle"></i>광고비</span><span><i style="background:var(--c-video);height:3px;width:14px;vertical-align:middle"></i>매출</span><span>${rowsL.length ? copyBtn(rowsL.map(c => c.cid).join("\n"), `보이는 ${rowsL.length}개 ID 복사`) : ""}</span></div></div>
     <div class="ctable"><table class="mini adt"><thead><tr><th><input type="checkbox" id="adckAll" aria-label="보이는 소재 모두 선택" title="보이는 소재 모두 선택"></th>${th("grade", "판정 · 처리")}${th("label", "소재")}${allP ? "<th>제품</th>" : ""}${th("posted", "포스팅", 1)}<th>14일 광고비 · 매출</th>${th("s7", `${WD()} 광고비`, 1)}${th("g7", `${WD()} 매출`, 1)}${th("roi", `${WD()} ROI`, 1)}${th("sa", "기준일 광고비", 1)}${th("ga", "기준일 매출", 1)}${th("dg", "매출 변화", 1, "기준 기간 매출 − 비교 기간 매출")}<th></th></tr></thead>
       <tbody>${mr.body || `<tr><td colspan="13" class="note">${qf ? "검색한 영상 ID나 크리에이터에 해당하는 광고 소재가 없습니다. 최근 14일 안에 광고 기록이 있는 소재만 찾을 수 있습니다." : "해당 소재가 없습니다."}</td></tr>`}</tbody></table></div>${mr.btn}</div>`;
