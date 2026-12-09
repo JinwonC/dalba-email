@@ -1317,16 +1317,15 @@ function actLog(L, name) {
   const S = DT.map((_, i) => L.reduce((x, c) => x + (c.spark.spend[i] || 0), 0)), G = DT.map((_, i) => L.reduce((x, c) => x + (c.spark.gmv[i] || 0), 0));
   const day = k => { const i = DT.indexOf(k); if (i < 1) return null; const dS = S[i] - S[i - 1], dG = G[i] - G[i - 1];
     return {dS, dG, s: S[i], g: G[i], roi: S[i] >= 1 ? G[i] / S[i] : null, roi0: S[i - 1] >= 1 ? G[i - 1] / S[i - 1] : null, q: incr(dS, dG)}; };
-  const last = DT[n - 1], mxA = actions().filter(a => (!pid || a.pid === pid) && a.date > last && a.date <= addD(last, 7)).reduce((m, a) => a.date > m ? a.date : m, last);
-  const dates = DT.slice(1); for (let k = addD(last, 1); k <= mxA; k = addD(k, 1)) dates.push(k);
+  const last = DT[n - 1], mxA = actions().filter(a => (!pid || a.pid === pid) && a.date >= last && a.date <= addD(last, 7)).reduce((m, a) => a.date > m ? a.date : m, "");
+  const dates = DT.slice(1); for (let k = addD(last, 1); mxA && k <= addD(mxA, 1); k = addD(k, 1)) dates.push(k); // 액션은 다음 날 줄에 보이므로 하루 더
   const qc = q => q.c === "warnc" ? ' style="color:var(--warn)"' : ` class="${q.c}"`;
   const rows = dates.slice().reverse().map(k => { const d = day(k), base = k === E, prev = addD(k, -1);
     const r = `<tr class="${base ? "base" : ""}"><td><b>${md(k)}</b>(${DOW(k)})${base ? ' <span class="tag">보는 날</span>' : ""}</td>
       <td class="ac">${actChips(actsOn(prev, pid), prev, !!pid)}</td>
       ${d ? `<td class="n"><b class="${cls(d.dS)}">${sd(d.dS)}</b><small>${usd(d.s)}</small></td><td class="n"><b class="${cls(d.dG)}">${sd(d.dG)}</b><small>${usd(d.g)}</small></td>
-      <td class="n" data-tip="${d.q.why}"><b${qc(d.q)}>${d.q.t}</b></td><td class="n">${d.roi == null ? "-" : d.roi.toFixed(2)}<small>${d.roi0 == null ? "" : "전날 " + d.roi0.toFixed(2)}</small></td>` : `<td class="n note" colspan="4">아직 데이터 없음</td>`}
-      <td class="ac">${actChips(actsOn(k, pid), k, !!pid)}</td></tr>`;
-    return r + (ACTD === k ? `<tr class="open"><td colspan="7"><div class="note" style="margin-bottom:6px"><b>${md(k)}(${DOW(k)})에 한 액션</b> · 시트 기록 기준</div>${actDetail(k, pid)}</td></tr>` : ""); });
+      <td class="n" data-tip="${d.q.why}"><b${qc(d.q)}>${d.q.t}</b></td><td class="n">${d.roi == null ? "-" : d.roi.toFixed(2)}<small>${d.roi0 == null ? "" : "전날 " + d.roi0.toFixed(2)}</small></td>` : `<td class="n note" colspan="4">아직 데이터 없음</td>`}</tr>`;
+    return r + (ACTD === prev ? `<tr class="open"><td colspan="6"><div class="note" style="margin-bottom:6px"><b>${md(prev)}(${DOW(prev)})에 한 액션</b> · 시트 기록 기준</div>${actDetail(prev, pid)}</td></tr>` : ""); });
   // 맨 위 한 줄: 전날 한 일 → 보는 날 결과
   const dE = day(E), aP = actsOn(P, pid);
   const head = `<div class="say" style="font-size:14.5px"><b>전날 ${md(P)}(${DOW(P)})에 한 액션</b> ${aP.length ? actChips(aP, P, !!pid) : `<span class="note">시트에 적힌 것이 없습니다</span>`}${dE ? ` <span style="white-space:nowrap">→ <b>${md(E)}</b> 광고비 <b class="num ${cls(dE.dS)}">${sd(dE.dS)}</b> · 매출 <b class="num ${cls(dE.dG)}">${sd(dE.dG)}</b> · 증분 ROAS <b class="num"${qc(dE.q).replace('class="', 'class="num ')}>${dE.q.t}</b> · ROI ${dE.roi0 == null ? "-" : dE.roi0.toFixed(2)} → ${dE.roi == null ? "-" : dE.roi.toFixed(2)}</span>` : ""}</div>`;
@@ -1336,14 +1335,14 @@ function actLog(L, name) {
     const R = adGroups().map(x => { const LL = D.cre.filter(c => (c.pid || "-") === x.pid), sm = (key, i) => LL.reduce((v, c) => v + (c.spark[key][i] || 0), 0);
       if (iE < 1) return null; const s1 = sm("spend", iE), s0 = sm("spend", iE - 1), g1 = sm("gmv", iE), g0 = sm("gmv", iE - 1);
       return {x, aP: actsOn(P, x.pid), aE: actsOn(E, x.pid), dS: s1 - s0, dG: g1 - g0, r1: s1 >= 1 ? g1 / s1 : null, r0: s0 >= 1 ? g0 / s0 : null, q: incr(s1 - s0, g1 - g0)}; })
-      .filter(r => r && (r.aP.length || r.aE.length || Math.abs(r.dS) >= 20)).sort((a, b) => (b.aP.length ? 1 : 0) - (a.aP.length ? 1 : 0) || Math.abs(b.dS) - Math.abs(a.dS));
+      .filter(r => r && (r.aP.length || Math.abs(r.dS) >= 20)).sort((a, b) => (b.aP.length ? 1 : 0) - (a.aP.length ? 1 : 0) || Math.abs(b.dS) - Math.abs(a.dS));
     if (R.length) prod = `<h4 style="margin:14px 0 6px;font-size:14px">제품별: 전날 액션과 ${md(E)} 결과 <span class="note" style="font-weight:400">· 액션이 있었거나 광고비가 $20 넘게 움직인 제품 · 줄을 누르면 그 제품만 봅니다</span></h4>
-      <div style="overflow-x:auto"><table class="actt"><tr><th>제품</th><th>전날 ${md(P)}에 한 액션</th><th class="n">광고비 증감</th><th class="n">매출 증감</th><th class="n">증분 ROAS</th><th class="n">ROI</th><th>${md(E)}에 한 액션</th></tr>
-      ${R.map(r => `<tr data-actp="${r.x.pid}" style="cursor:pointer"><td><b>${r.x.name}</b></td><td class="ac">${actChips(r.aP, P, true)}</td><td class="n"><b class="${cls(r.dS)}">${sd(r.dS)}</b></td><td class="n"><b class="${cls(r.dG)}">${sd(r.dG)}</b></td><td class="n" data-tip="${r.q.why}"><b${qc(r.q)}>${r.q.t}</b></td><td class="n">${r.r1 == null ? "-" : r.r1.toFixed(2)}<small>${r.r0 == null ? "" : "전날 " + r.r0.toFixed(2)}</small></td><td class="ac">${actChips(r.aE, E, true)}</td></tr>`).join("")}</table></div>`; }
+      <div style="overflow-x:auto"><table class="actt"><tr><th>제품</th><th>전날 ${md(P)}에 한 액션</th><th class="n">광고비 증감</th><th class="n">매출 증감</th><th class="n">증분 ROAS</th><th class="n">ROI</th></tr>
+      ${R.map(r => `<tr data-actp="${r.x.pid}" style="cursor:pointer"><td><b>${r.x.name}</b></td><td class="ac">${actChips(r.aP, P, true)}</td><td class="n"><b class="${cls(r.dS)}">${sd(r.dS)}</b></td><td class="n"><b class="${cls(r.dG)}">${sd(r.dG)}</b></td><td class="n" data-tip="${r.q.why}"><b${qc(r.q)}>${r.q.t}</b></td><td class="n">${r.r1 == null ? "-" : r.r1.toFixed(2)}<small>${r.r0 == null ? "" : "전날 " + r.r0.toFixed(2)}</small></td></tr>`).join("")}</table></div>`; }
   return `<div class="box" style="margin-top:12px"><h4 style="margin:0 0 8px;font-size:15px">액션 일지 <span class="note" style="font-weight:400">· ${name || "전체 제품"} · 전날 무엇을 만졌고, 다음 날 숫자가 어떻게 움직였나</span></h4>
     ${head}${prod}
     <h4 style="margin:14px 0 6px;font-size:14px">날짜별 <span class="note" style="font-weight:400">· 증감은 모두 전날 대비 · 액션을 누르면 소재 목록이 펼쳐집니다</span></h4>
-    <div style="overflow-x:auto"><table class="actt"><tr><th>날짜</th><th>전날 한 액션 (원인)</th><th class="n">광고비 증감</th><th class="n">매출 증감</th><th class="n">증분 ROAS</th><th class="n">ROI</th><th>이날 한 액션</th></tr>${rows.join("")}</table></div>
+    <div style="overflow-x:auto"><table class="actt"><tr><th>날짜</th><th>전날 한 액션</th><th class="n">광고비 증감</th><th class="n">매출 증감</th><th class="n">증분 ROAS</th><th class="n">ROI</th></tr>${rows.join("")}</table></div>
     <p class="note" style="margin:6px 0 0">액션은 광고 시트의 Kill 탭(조정 일자), Creative Boost 탭(조정일·End Date), TROI 변동 내역에 적힌 것만 보입니다. 시트에 안 적은 조정(예산 변경 등)은 여기 나오지 않습니다. 부스트 종료는 End Date 날짜에 표시합니다.</p></div>`;
 }
 function todoCard(kind, list, pref, showProd) {
