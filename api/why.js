@@ -185,6 +185,7 @@ module.exports = async (req, res) => {
       for (const f of Object.keys(e.a)) { const o = afOf(k, id, f), v = o != null ? o : (C[f] >= 0 ? num(r[C[f]]) : 0); e[p][f] += v; store[p][f] += v; if (f in dd) dd[f] += v; }
     }
 
+    const storeTr = { a: {}, b: {} };
     const shopVis = k => (useS && sales.shop[k] && sales.shop[k].visitors > 0 ? sales.shop[k].visitors : null);
     for (const k in d1Day) { const p = per(k); if (!p) continue;
       for (const id in d1Day[k]) { const v = d1Day[k][id];
@@ -193,6 +194,8 @@ module.exports = async (req, res) => {
         const dd = daily[k] || (daily[k] = { gmv: 0, sl: 0, cl: 0, cv: 0, sv: 0, pc: 0 });
         for (const f of Object.keys(e.a)) { const x = v[f] || 0; e[p][f] += x; if (!(f === "uclk" && shopVis(k) != null)) store[p][f] += x; if (f in dd) dd[f] += x; }
         e.live[p].gmv += v.sl || 0;
+        // 노출·방문이 어느 채널에서 나왔는지 (라이브 · 영상 · 상품카드)
+        if (v.tr) { e.tr = e.tr || { a: {}, b: {} }; for (const c in v.tr) { const t = e.tr[p][c] = e.tr[p][c] || { imp: 0, uv: 0 }, u = storeTr[p][c] = storeTr[p][c] || { imp: 0, uv: 0 }; t.imp += v.tr[c][0]; t.uv += v.tr[c][1]; u.imp += v.tr[c][0]; u.uv += v.tr[c][1]; } }
       }
       if (shopVis(k) != null) store[p].uclk += shopVis(k); } // 매장 방문 = 매장 분석의 순방문자 (제품별 방문을 더하면 같은 사람이 겹친다)
 
@@ -366,7 +369,7 @@ module.exports = async (req, res) => {
 
     const out = {
       periods: { a: [a, a2], b: [b, b2], days }, avail: { ...avail, prod: !!prodSpan || Object.keys(d1Day).some(k => per(k)), orders: !!ordSpan || useO },
-      store, ads, daily, trend, sparkDates: sDates, topCreators,
+      store, traffic: useS ? storeTr : null, ads, daily, trend, sparkDates: sDates, topCreators,
       products: Object.values(prods).map(p => ({ ...p, ads: adByPid[p.id] || null, price: { a: priceOf(price.a[p.id]), b: priceOf(price.b[p.id]) } })).sort((x, y) => (y.a.gmv + y.b.gmv) - (x.a.gmv + x.b.gmv)),
       creatives, troi, boosts, kills, firstSales: cviews.firstSales, posters: cviews.posters, ...(cvErr ? { creatorViewsError: cvErr } : {}),
       brandLive: { a: blive.a, b: blive.b, lastBeforeA: lastPrev, daily: bday },
@@ -458,7 +461,7 @@ function splitSales(S, hint) {
       const R = Math.max(0, G - L.af - V.af - K.af); af[0] += L.af; af[1] += V.af; af[2] += K.af;
       let w = sane && H[id] ? [H[id].sl, H[id].sv, H[id].pc] : [Math.max(0, L.tot - L.af), Math.max(0, V.tot - V.af), Math.max(0, K.tot - K.af)];
       w = w.map(x => (x > 0 ? x : 0)); let ws = w[0] + w[1] + w[2]; if (!(ws > 0)) { w = [0, 0, 1]; ws = 1; }
-      rows.push({ id, R, x: w.map(v => R * v / ws), v: { gmv: G, orders: P[id].orders, items: P[id].items, cl: L.af, cv: V.af, imp, clk: L.pv + V.pv + K.pv, uclk: L.upv + V.upv + K.upv } });
+      rows.push({ id, R, x: w.map(v => R * v / ws), v: { gmv: G, orders: P[id].orders, items: P[id].items, cl: L.af, cv: V.af, imp, clk: L.pv + V.pv + K.pv, uclk: L.upv + V.upv + K.upv, tr: { live: [L.imp, L.upv], video: [V.imp, V.upv], card: [K.imp, K.upv] } } });
     }
     if (!sane && sh) { // 채널 합을 매장 분석 값에 맞춘다 (행 합 = 제품 셀러 몫, 열 합 = 매장 셀러 채널)
       let T = [Math.max(0, (sh.LIVE || 0) - af[0]), Math.max(0, (sh.VIDEO || 0) - af[1]), Math.max(0, (sh.PRODUCT_CARD || 0) - af[2])];

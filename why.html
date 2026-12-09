@@ -386,7 +386,7 @@ function prep(raw) {
   const fa = norm ? 1 / dA : 1, fb = norm ? 1 / dB : 1;
   const S = {a: raw.store.a, b: raw.store.b};
   const nv = (o, side) => o * (side === "a" ? fa : fb);
-  const prods = raw.products.map(p => ({id: p.id, name: short(p.name), full: p.name, a: scale(p.a, fa), b: scale(p.b, fb), ads: p.ads, live: p.live ? {a: scale(p.live.a, fa), b: scale(p.live.b, fb)} : null}));
+  const prods = raw.products.map(p => ({id: p.id, name: short(p.name), full: p.name, a: scale(p.a, fa), b: scale(p.b, fb), ads: p.ads, tr: p.tr || null, live: p.live ? {a: scale(p.live.a, fa), b: scale(p.live.b, fb)} : null}));
   function scale(o, f) { const r = {}; for (const k in o) r[k] = o[k] * f; return r; }
   const st = {a: scale(S.a, fa), b: scale(S.b, fb)};
   const troi = raw.troi.filter(t => t.date >= B[0] && t.date <= A[1]).map(t => ({...t, name: TROI_MAP[t.product] || t.product}));
@@ -492,7 +492,7 @@ function drawStorePipe() {
     {name: "객단가", v: `$${(o.gmv / o.orders).toFixed(2)} → $${(n.gmv / n.orders).toFixed(2)}`, c: c[3]},
     {name: "매출", v: `${usd(o.gmv)} → ${usd(n.gmv)}`, c: n.gmv - o.gmv, icon: "$"},
     {name: "광고비 (상품 / 라이브)", v: `${usd(D.ads.b.prodSpend * D.fb)} / ${usd(D.ads.b.liveSpend * D.fb)} → ${usd(D.ads.a.prodSpend * D.fa)} / ${usd(D.ads.a.liveSpend * D.fa)}`, c: null, cc: `ROI ${(o.gmv / (D.ads.b.spend * D.fb)).toFixed(2)} → ${(n.gmv / (D.ads.a.spend * D.fa)).toFixed(2)}`, icon: "₩"}
-  ]) + `<p class="note">매출 = 노출 × 방문률 × 전환율 × 객단가 (마디 아래 = 그 단계가 만든 매출 차이). 라이브 시청자는 방문에 안 잡혀 라이브가 큰 날은 방문률↓ 전환율↑로 보일 수 있습니다.</p>`;
+  ]) + `<p class="note">매출 = 노출 × 방문률 × 전환율 × 객단가 (마디 아래 = 그 단계가 만든 매출 차이). 라이브 시청자는 방문에 안 잡혀 라이브가 큰 날은 방문률↓ 전환율↑로 보일 수 있습니다.</p>` + trSrc(D.raw.traffic, "매장 노출이 나온 곳");
 }
 // ---------------- 추이 카드 · 미니 그래프 (레퍼런스: 보라색 영역 그래프 + 증감 배지)
 let GID = 0;
@@ -966,6 +966,15 @@ function judge(c) {
   if (c.dg <= -40) return ["식은 소재", ""];
   return ["", ""];
 }
+// 노출·방문이 어느 채널에서 나왔는지 (TikTok API의 콘텐츠 유형별 값). T = {a: {live: {imp, uv}, video, card}, b: ...}
+function trSrc(T, title) {
+  if (!T) return "";
+  const CHS = [["video", "영상"], ["live", "라이브"], ["card", "상품카드"]], g = (s, c, k) => ((T[s] || {})[c] || {})[k] || 0, f = s => (s === "a" ? D.fa : D.fb);
+  const tot = s => CHS.reduce((x, [c]) => x + g(s, c, "imp"), 0); if (!(tot("a") + tot("b"))) return "";
+  const N = v => Math.round(v).toLocaleString(), pc = (v, t) => (t ? Math.round(v / t * 100) + "%" : "-");
+  return `<table><tr><th>${title}</th><th class="n">노출 (비교 → 기준)</th><th class="n">비중</th><th class="n">방문</th><th class="n">방문률</th></tr>${CHS.map(([c, nm]) => { const ia = g("a", c, "imp"), ib = g("b", c, "imp"), ua = g("a", c, "uv"), ub = g("b", c, "uv");
+    return `<tr><td>${nm}</td><td class="n">${N(ib * f("b"))} → ${N(ia * f("a"))}</td><td class="n">${pc(ib, tot("b"))} → ${pc(ia, tot("a"))}</td><td class="n">${N(ub * f("b"))} → ${N(ua * f("a"))}</td><td class="n">${ib ? (ub / ib * 100).toFixed(1) : "-"}% → ${ia ? (ua / ia * 100).toFixed(1) : "-"}%</td></tr>`; }).join("")}</table>`;
+}
 function prodCard(p, chKey) {
   const f = s => [s.imp, s.uclk / s.imp, s.orders / s.uclk, s.gmv / s.orders];
   const c = split(f(p.b), f(p.a), p.b.gmv, p.a.gmv);
@@ -977,6 +986,7 @@ function prodCard(p, chKey) {
     <tr><td>방문</td><td class="n">${Math.round(p.b.uclk).toLocaleString()} → ${Math.round(p.a.uclk).toLocaleString()}</td></tr>
     <tr><td>구매 전환율</td><td class="n">${p.b.uclk ? (p.b.orders / p.b.uclk * 100).toFixed(2) : "-"}% → ${p.a.uclk ? (p.a.orders / p.a.uclk * 100).toFixed(2) : "-"}%</td></tr>
     <tr><td>객단가</td><td class="n">$${p.b.orders ? (p.b.gmv / p.b.orders).toFixed(2) : "-"} → $${p.a.orders ? (p.a.gmv / p.a.orders).toFixed(2) : "-"}</td></tr>${ad}</table>
+    ${trSrc(p.tr, "노출이 나온 곳")}
     ${c[0] != null ? `<div class="why"><b>왜?</b> 노출 <b class="${cls(c[0])}">${sd(c[0])}</b> · 방문률 <b class="${cls(c[1])}">${sd(c[1])}</b> · 전환율 <b class="${cls(c[2])}">${sd(c[2])}</b> · 객단가 <b class="${cls(c[3])}">${sd(c[3])}</b></div>` : ""}
     ${tr.length ? `<div class="act"><b>광고 설정 변경</b>: ${tr.map(t => `${md(t.date)} Target ROI ${t.from} → ${t.to}`).join(", ")}</div>` : ""}
     <div class="why">채널: 영상 ${sd(p.a.cv - p.b.cv)} · AF 라이브 ${sd(p.a.cl - p.b.cl)} · 브랜드 라이브 ${sd(p.a.sl - p.b.sl)} · 상품카드 ${sd(p.a.pc - p.b.pc)} · 셀러 영상 ${sd(p.a.sv - p.b.sv)}</div>
