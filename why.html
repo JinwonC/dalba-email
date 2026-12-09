@@ -405,8 +405,8 @@ function render(raw) {
   D = prep(raw); NODES = {};
   const {st, A, B} = D, n = st.a, o = st.b, TOT = n.gmv - o.gmv;
   $("#periodNote").textContent = `${A[0] === A[1] ? md(A[0]) + "(" + DOW(A[0]) + ")" : md(A[0]) + "~" + md(A[1])} 매출을 ${B[0] === B[1] ? md(B[0]) + "(" + DOW(B[0]) + ")" : md(B[0]) + "~" + md(B[1])}와 비교합니다${D.norm ? " · 기간 길이가 달라 하루 평균으로 비교합니다" : ""}`;
-  const d1d = (raw.source && raw.source.d1Dates) || [];
-  if (d1d.length) $("#periodNote").innerHTML = esc($("#periodNote").textContent) + `<br><b>${d1d.map(md).join(", ")}</b>은 매출 시트가 비어 있거나 TikTok 값과 달라 <b>TikTok API(Cloudflare) 값</b>으로 표시합니다. 총매출·주문·AF 채널은 API 값이고, 제품별 브랜드 라이브·셀러 영상·상품카드 구분은 추정입니다.`;
+  const shd = (raw.source && raw.source.sheetDates) || [];
+  if (shd.length) $("#periodNote").innerHTML = esc($("#periodNote").textContent) + `<br><b>${shd.map(md).join(", ")}</b>은 TikTok API 데이터가 아직 없어 매출 시트 값으로 표시합니다.`;
   const chans = [
     {id: "live", name: "브랜드 라이브", key: "sl"}, {id: "afl", name: "AF 라이브", key: "cl"}, {id: "video", name: "AF 영상", key: "cv"},
     {id: "card", name: "상품카드", key: "pc"}, {id: "sv", name: "셀러 영상", key: "sv"}].map(c => ({...c, o: o[c.key], n: n[c.key], d: n[c.key] - o[c.key]})).sort((x, y) => Math.abs(y.d) - Math.abs(x.d));
