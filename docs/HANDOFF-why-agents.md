@@ -116,3 +116,11 @@ d'Alba US 틱톡샵 매출이 왜 움직였는지 보여주는 웹페이지(`why
 - 보여주는 것: 날짜별로 "전날 한 액션(KILL n개 · 부스트 시작/종료 · 목표 ROI 변경)"과 그날의 전날 대비 광고비·매출 증감, 증분 ROAS, ROI. 전체 화면에서는 제품별 표도 함께. 액션 칩을 누르면 소재 목록과 ID 복사.
 - 제품 매칭: 시트의 캠페인 약칭 → 소재 데이터의 캠페인 이름(`campPid()`, 별칭은 `CAMP_ALIAS`). 새 캠페인 약칭이 생기면 `CAMP_ALIAS`에 추가. 매칭 안 되면 약칭 그대로 "전체"에서만 보인다(현재 '펩타이드 젤리').
 - 시트에 안 적은 조정(예산 변경 등)은 보이지 않는다.
+
+## 2026-12-09 광고 데이터 출처: Cloudflare D1
+
+- `/api/why`의 캠페인·소재 광고 데이터는 Cloudflare D1(dalba-check 저장소가 TikTok API에서 매일 적재, 데이터셋 `ads_gmv_campaign`·`ads_gmv_item`)에서 먼저 읽는다. 읽기 통로는 `api/d1.js`, 환경변수 `DATA_API_URL`·`DATA_API_KEY`.
+- 자동으로 시트로 돌아가는 경우: D1 오류, D1 시작일(2026-11-01)보다 앞선 기간, 시트에 있는 최신 날짜가 D1에 없을 때. 응답의 `source.adsFrom`(d1/sheet)과 `source.adsNote`로 확인. `?ads=sheet`로 시트 강제.
+- 시트에 남는 것: 매출(제품별 유입매출 RAW, 주문별 AF 매출 RAW, 라이브 RAW — D1에는 채널별·제휴 주문 데이터가 없음), PID 매칭, TROI, Creative Boost, Kill.
+- `DATA_API_KEY`는 TikTok 앱 시크릿에서 계산한 값이라, 앱 시크릿을 재발급하면 다시 계산해 Vercel에 넣어야 한다.
+- `/api/d1`은 점검용(내부 토큰 필요, 읽기 동작만).
