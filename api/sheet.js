@@ -1,8 +1,8 @@
 // 광고 시트에 조정 기록을 적는다 (사이트 → 시트). 맨 아래에 행을 추가만 하고 기존 행은 건드리지 않는다 ('다시 켬' 날짜 기입만 예외).
-//  POST /api/sheet  { action: "boost" | "kill" | "react", date?, items: [{cid, camp}], dry? }
+//  POST /api/sheet  { action: "boost" | "kill" | "react", date?, end?, budget?, items: [{cid, camp}], dry? }
 //   - 암호 없이 받는다 (팀 결정 2026-12-09). 대신 이 사이트 화면에서 보낸 요청만 받는다(Origin 확인).
 //   - date: 미국 서부(LA) 기준 날짜. 비우면 서버가 LA 기준 오늘을 넣는다.
-//   - boost: 'Creative Boost' 탭에 조정일(A) · 캠페인명(C) · 소재ID(D)만 적는다. End Date·일 예산과 나머지는 시트에서 채운다(수식/수기).
+//   - boost: 'Creative Boost' 탭에 조정일(A) · End Date(B) · 캠페인명(C) · 소재ID(D) · 일 예산(E)을 적는다. end·budget을 비우면 그 칸은 건드리지 않는다. 나머지는 시트 수식.
 //   - kill : 'Kill' 탭에 조정 일자(A) · 캠페인명(B) · 소재 ID(C)만 적는다. 나머지 열은 시트 수식.
 //   - react: 'Kill' 탭에서 그 소재의 가장 최근 행에 Reactivate 여부·일자 기입
 //   - dry: true 면 어디에 무엇을 적을지만 계산해 돌려주고 실제로는 적지 않는다
@@ -30,6 +30,9 @@ module.exports = async (req, res) => {
     const action = String(b.action || ""), dry = !!b.dry, date = String(b.date || "") || laToday();
     if (!["boost", "kill", "react"].includes(action)) { res.status(400).json({ error: "action이 올바르지 않습니다" }); return; }
     if (!isDate(date)) { res.status(400).json({ error: "날짜(YYYY-MM-DD)가 필요합니다" }); return; }
+    const end = String(b.end || ""), budget = b.budget === "" || b.budget == null ? null : Number(b.budget);
+    if (action === "boost" && end && (!isDate(end) || end < date)) { res.status(400).json({ error: "End Date가 조정일보다 빠르거나 형식이 틀립니다" }); return; }
+    if (action === "boost" && budget != null && !(budget > 0 && budget < 1e6)) { res.status(400).json({ error: "일 예산이 올바르지 않습니다" }); return; }
     const items = (Array.isArray(b.items) ? b.items : []).filter(x => x && isId(x.cid)).slice(0, 200);
     if (!items.length) { res.status(400).json({ error: "소재가 없습니다" }); return; }
 
@@ -68,16 +71,14 @@ module.exports = async (req, res) => {
       if (seen.has(date + "|" + it.cid)) { skipped.push(it.cid); continue; }
       seen.add(date + "|" + it.cid);
       const camp = String(it.camp || "").trim().slice(0, 80), id = "'" + it.cid; // 19자리 ID는 글자로 넣어야 뒷자리가 안 깨진다
-      rows.push([sl(date), camp, id]);
+      rows.push(action === "boost" ? [sl(date), end ? sl(end) : null, camp, id, budget] : [sl(date), camp, id]);
     }
     const first = last + 1, endRow = last + rows.length;
     if (!dry && rows.length) {
       const have = (tab.gridProperties || {}).rowCount || 0;
       if (endRow > have) await sheets.spreadsheets.batchUpdate({ spreadsheetId: ADS, requestBody: { requests: [{ appendDimension: { sheetId: tab.sheetId, dimension: "ROWS", length: endRow - have + 50 } }] } });
-      // Creative Boost: A(조정일) 과 C:D(캠페인명·소재ID)만. B(End Date)·E(일 예산)는 건드리지 않는다. Kill: A:C
-      const data = action === "boost"
-        ? [{ range: `${T}!A${first}:A${endRow}`, values: rows.map(r => [r[0]]) }, { range: `${T}!C${first}:D${endRow}`, values: rows.map(r => [r[1], r[2]]) }]
-        : [{ range: `${T}!A${first}:C${endRow}`, values: rows }];
+      // Creative Boost: A:E (조정일·End Date·캠페인명·소재ID·일 예산; null인 칸은 건드리지 않는다). Kill: A:C
+      const data = [{ range: `${T}!A${first}:${action === "boost" ? "E" : "C"}${endRow}`, values: rows }];
       await sheets.spreadsheets.values.batchUpdate({ spreadsheetId: ADS, requestBody: { valueInputOption: "USER_ENTERED", data } });
     }
     res.status(200).json({ ok: true, dry, tab: tab.title, added: rows.length, skipped, firstRow: rows.length ? first : null, lastRow: rows.length ? endRow : null, preview: rows.slice(0, 3) });

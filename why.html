@@ -674,9 +674,11 @@ function sheetDlg(kind) {
   d.innerHTML = `<div class="card" style="display:flex;flex-direction:column;gap:12px">
     <div class="bar" style="align-items:baseline"><h3 style="margin:0;font-size:16px">시트에 ${nm} 등록 · ${L.length}개</h3><button class="chip" type="button" id="shX" style="margin-left:auto">닫기</button></div>
     ${!L.length ? `<p class="note" style="margin:0">${kind === "react" ? "체크한 소재 중 시트 Kill 탭에 적힌 소재가 없습니다. KILL됨 소재를 체크해 주세요." : "체크한 소재가 없습니다."}</p>` : `
-    <p class="note" style="margin:0">광고 시트 <b>${tabNm}</b> 탭${kind === "react" ? "에서 이 소재들의 가장 최근 KILL 행에 Reactivate 여부(Y)와 날짜를 적습니다." : " 맨 아래에 <b>조정일 · 캠페인명 · 소재 ID</b>만 적습니다. 나머지 칸은 시트 수식이 채웁니다."} 시트에 기록만 하며, TikTok 광고 관리자의 실제 조정은 따로 해야 합니다.</p>
+    <p class="note" style="margin:0">광고 시트 <b>${tabNm}</b> 탭${kind === "react" ? "에서 이 소재들의 가장 최근 KILL 행에 Reactivate 여부(Y)와 날짜를 적습니다." : ` 맨 아래에 <b>${kind === "boost" ? "조정일 · End Date · 캠페인명 · 소재 ID · 일 예산" : "조정일 · 캠페인명 · 소재 ID"}</b>만 적습니다. 나머지 칸은 시트 수식이 채웁니다.`} 시트에 기록만 하며, TikTok 광고 관리자의 실제 조정은 따로 해야 합니다.</p>
     <div class="bar" style="gap:14px;flex-wrap:wrap">
       <label class="note">${kind === "boost" ? "조정일 (미국 기준)" : kind === "kill" ? "조정 일자 (미국 기준)" : "다시 켠 날짜"}<br><input type="date" id="shDate" value="${today}" style="${inp}"></label>
+      ${kind === "boost" ? `<label class="note">End Date<br><input type="date" id="shEnd" value="${addD(today, 3)}" style="${inp}"></label>
+      <label class="note">일 예산 ($, 소재 1개당)<br><input type="number" id="shBud" min="1" step="1" placeholder="예: 50" style="${inp};width:110px"></label>` : ""}
       <span class="note" style="align-self:flex-end">미국 서부(LA) 기준 오늘이 기본값입니다 · 지금 LA ${new Intl.DateTimeFormat("ko-KR", {timeZone: "America/Los_Angeles", month: "numeric", day: "numeric", weekday: "short", hour: "numeric", minute: "2-digit"}).format(new Date())}</span>
     </div>
     <div style="max-height:260px;overflow:auto;border:1px solid var(--line);border-radius:8px"><table class="mini" style="width:100%"><tr><th>소재</th><th>캠페인명 (시트에 적힐 이름)</th><th>영상 ID</th>${kind === "react" ? '<th>KILL 일자</th>' : ""}</tr>
@@ -685,17 +687,22 @@ function sheetDlg(kind) {
   d.querySelector("#shX").onclick = () => d.close();
   if (L.length) {
     const msg = d.querySelector("#shMsg"), go = d.querySelector("#shGo");
+    if (d.querySelector("#shEnd")) d.querySelector("#shDate").onchange = e => { if (e.target.value) d.querySelector("#shEnd").value = addD(e.target.value, 3); };
     go.onclick = async () => {
       const date = d.querySelector("#shDate").value;
       if (!date) { msg.textContent = "날짜를 넣어 주세요."; return; }
-      const end = addD(date, 3), items = L.map(c => kind === "react" ? {cid: c.cid} : {cid: c.cid, camp: sheetCamp(c)});
+      const eI = d.querySelector("#shEnd"), bI = d.querySelector("#shBud"), end = eI ? eI.value : "", budget = bI && bI.value !== "" ? +bI.value : null;
+      if (kind === "boost" && !end) { msg.textContent = "End Date를 넣어 주세요."; return; }
+      if (kind === "boost" && end < date) { msg.textContent = "End Date가 조정일보다 빠릅니다."; return; }
+      if (kind === "boost" && !(budget > 0)) { msg.textContent = "일 예산을 넣어 주세요."; return; }
+      const items = L.map(c => kind === "react" ? {cid: c.cid} : {cid: c.cid, camp: sheetCamp(c)});
       go.disabled = true; msg.textContent = "시트에 적는 중…";
       try {
-        const r = await fetch("/api/sheet", {method: "POST", headers: {"content-type": "application/json"}, body: JSON.stringify({action: kind, date, items})}).then(x => x.json());
+        const r = await fetch("/api/sheet", {method: "POST", headers: {"content-type": "application/json"}, body: JSON.stringify(kind === "boost" ? {action: kind, date, end, budget, items} : {action: kind, date, items})}).then(x => x.json());
         if (r.error) throw new Error(r.error);
         // 화면에도 바로 반영 (서버 기억은 10분 뒤 갱신)
         if (kind === "kill") L.forEach(c => { if (!(r.skipped || []).includes(c.cid)) D.raw.kills = (D.raw.kills || []).concat({date, camp: sheetCamp(c), cid: c.cid, react: "", reactDate: null}); });
-        else if (kind === "boost") items.forEach((x, i) => { if (!(r.skipped || []).includes(x.cid)) D.raw.boosts = (D.raw.boosts || []).concat({start: date, end, camp: x.camp, cid: x.cid, budget: 0, pid: L[i].pid || "", product: L[i].product || "", creator: L[i].creator || null, posted: L[i].posted, spark: L[i].spark}); });
+        else if (kind === "boost") items.forEach((x, i) => { if (!(r.skipped || []).includes(x.cid)) D.raw.boosts = (D.raw.boosts || []).concat({start: date, end, camp: x.camp, cid: x.cid, budget, pid: L[i].pid || "", product: L[i].product || "", creator: L[i].creator || null, posted: L[i].posted, spark: L[i].spark}); });
         else (r.updated || []).forEach(u => { const kk = (D.raw.kills || []).filter(z => z.cid === u.cid).sort((a, b) => a.date < b.date ? 1 : -1)[0]; if (kk) { kk.react = "Y"; kk.reactDate = date; } });
         D._marks = null; D._acts = null;
         if (kind !== "react") L.forEach(c => { ADDONE[c.cid] = {t: kind, at: new Intl.DateTimeFormat("sv-SE", {timeZone: "Asia/Seoul"}).format(new Date())}; }); saveDone();
