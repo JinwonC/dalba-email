@@ -1,32 +1,33 @@
 // 광고 시트에 조정 기록을 적는다 (사이트 → 시트). 맨 아래에 행을 추가만 하고 기존 행은 건드리지 않는다 ('다시 켬' 날짜 기입만 예외).
-//  POST /api/sheet  { key, action: "boost" | "kill" | "react", date, items: [...], dry? }
-//   - key: 팀 암호 (환경변수 SHEET_WRITE_KEY). 점검용으로 x-agent-token(AGENT_SAVE_TOKEN)도 받는다.
-//   - boost: items [{cid, camp, end, budget}]  → 'Creative Boost' 탭 A:E (조정일, End Date, 캠페인명, 소재ID, 일 예산)
-//   - kill : items [{cid, camp, s7, g7, s14, g14}] → 'Kill' 탭 A:G (조정 일자, 캠페인명, 소재 ID, 7일 광고비·매출, 14일 광고비·매출)
-//   - react: items [{cid}] → 'Kill' 탭에서 그 소재의 가장 최근 행에 Reactivate 여부·일자 기입
+//  POST /api/sheet  { action: "boost" | "kill" | "react", date?, items: [{cid, camp}], dry? }
+//   - 암호 없이 받는다 (팀 결정 2026-12-09). 대신 이 사이트 화면에서 보낸 요청만 받는다(Origin 확인).
+//   - date: 미국 서부(LA) 기준 날짜. 비우면 서버가 LA 기준 오늘을 넣는다.
+//   - boost: 'Creative Boost' 탭에 조정일(A) · 캠페인명(C) · 소재ID(D)만 적는다. End Date·일 예산과 나머지는 시트에서 채운다(수식/수기).
+//   - kill : 'Kill' 탭에 조정 일자(A) · 캠페인명(B) · 소재 ID(C)만 적는다. 나머지 열은 시트 수식.
+//   - react: 'Kill' 탭에서 그 소재의 가장 최근 행에 Reactivate 여부·일자 기입
 //   - dry: true 면 어디에 무엇을 적을지만 계산해 돌려주고 실제로는 적지 않는다
 //  서비스 계정(GOOGLE_SERVICE_ACCOUNT)이 광고 시트의 편집자여야 한다.
 const { google } = require("googleapis");
-const crypto = require("crypto");
 
 const ADS = process.env.ADS_SHEET_ID || "1AhVPPUq6Npri72uhtFcOUVMBl1jA7nf2P0qDCDRRKfA";
-const same = (a, b) => { const x = Buffer.from(String(a || "")), y = Buffer.from(String(b || "")); return x.length === y.length && x.length > 0 && crypto.timingSafeEqual(x, y); };
+const laToday = () => new Intl.DateTimeFormat("sv-SE", { timeZone: "America/Los_Angeles" }).format(new Date());
 const isDate = s => /^\d{4}-\d{2}-\d{2}$/.test(String(s || ""));
 const sl = s => String(s).replace(/-/g, "/"); // 시트의 날짜 표기 2026/10/16
 const dkey = v => { const m = String(v || "").match(/(\d{4})\D+(\d{1,2})\D+(\d{1,2})/); return m ? `${m[1]}-${m[2].padStart(2, "0")}-${m[3].padStart(2, "0")}` : ""; };
 const isId = s => /^\d{15,20}$/.test(String(s || ""));
-const money = v => { const n = Number(v); return Number.isFinite(n) ? Math.round(n * 100) / 100 : 0; };
 const colA1 = i => { let s = ""; for (i++; i > 0; i = Math.floor((i - 1) / 26)) s = String.fromCharCode(65 + (i - 1) % 26) + s; return s; };
 
 module.exports = async (req, res) => {
   try {
-    if (req.method === "GET") { res.status(200).json({ ready: !!process.env.SHEET_WRITE_KEY }); return; }
+    if (req.method === "GET") { res.status(200).json({ ready: true, today: laToday() }); return; }
     if (req.method !== "POST") { res.status(405).json({ error: "POST만 받습니다" }); return; }
     const b = typeof req.body === "string" ? JSON.parse(req.body || "{}") : (req.body || {});
     const agent = process.env.AGENT_SAVE_TOKEN && req.headers["x-agent-token"] === process.env.AGENT_SAVE_TOKEN;
-    if (!process.env.SHEET_WRITE_KEY) { res.status(500).json({ error: "SHEET_WRITE_KEY 환경변수가 없습니다" }); return; }
-    if (!same(b.key, process.env.SHEET_WRITE_KEY) && !(agent && b.dry)) { res.status(401).json({ error: "팀 암호가 맞지 않습니다" }); return; }
-    const action = String(b.action || ""), dry = !!b.dry, date = String(b.date || "");
+    // 이 사이트 화면에서 보낸 요청만 받는다 (다른 사이트·스크립트에서 바로 부르는 것을 막는 최소한의 확인)
+    const host = String(req.headers.host || ""), from = String(req.headers.origin || req.headers.referer || "");
+    let okFrom = false; try { okFrom = !!from && new URL(from).host === host; } catch (e) {}
+    if (!okFrom && !(agent && b.dry)) { res.status(403).json({ error: "이 사이트 화면에서만 등록할 수 있습니다" }); return; }
+    const action = String(b.action || ""), dry = !!b.dry, date = String(b.date || "") || laToday();
     if (!["boost", "kill", "react"].includes(action)) { res.status(400).json({ error: "action이 올바르지 않습니다" }); return; }
     if (!isDate(date)) { res.status(400).json({ error: "날짜(YYYY-MM-DD)가 필요합니다" }); return; }
     const items = (Array.isArray(b.items) ? b.items : []).filter(x => x && isId(x.cid)).slice(0, 200);
@@ -67,17 +68,17 @@ module.exports = async (req, res) => {
       if (seen.has(date + "|" + it.cid)) { skipped.push(it.cid); continue; }
       seen.add(date + "|" + it.cid);
       const camp = String(it.camp || "").trim().slice(0, 80), id = "'" + it.cid; // 19자리 ID는 글자로 넣어야 뒷자리가 안 깨진다
-      if (action === "boost") {
-        const end = isDate(it.end) && it.end > date ? it.end : "", bud = Number(it.budget);
-        if (!end || !(bud > 0)) { res.status(400).json({ error: `종료일과 일 예산이 필요합니다 (소재 ${it.cid})` }); return; }
-        rows.push([sl(date), sl(end), camp, id, bud]);
-      } else rows.push([sl(date), camp, id, money(it.s7), money(it.g7), money(it.s14), money(it.g14)]);
+      rows.push([sl(date), camp, id]);
     }
-    const first = last + 1, endRow = last + rows.length, width = action === "boost" ? 5 : 7;
+    const first = last + 1, endRow = last + rows.length;
     if (!dry && rows.length) {
       const have = (tab.gridProperties || {}).rowCount || 0;
       if (endRow > have) await sheets.spreadsheets.batchUpdate({ spreadsheetId: ADS, requestBody: { requests: [{ appendDimension: { sheetId: tab.sheetId, dimension: "ROWS", length: endRow - have + 50 } }] } });
-      await sheets.spreadsheets.values.update({ spreadsheetId: ADS, range: `${T}!A${first}:${colA1(width - 1)}${endRow}`, valueInputOption: "USER_ENTERED", requestBody: { values: rows } });
+      // Creative Boost: A(조정일) 과 C:D(캠페인명·소재ID)만. B(End Date)·E(일 예산)는 건드리지 않는다. Kill: A:C
+      const data = action === "boost"
+        ? [{ range: `${T}!A${first}:A${endRow}`, values: rows.map(r => [r[0]]) }, { range: `${T}!C${first}:D${endRow}`, values: rows.map(r => [r[1], r[2]]) }]
+        : [{ range: `${T}!A${first}:C${endRow}`, values: rows }];
+      await sheets.spreadsheets.values.batchUpdate({ spreadsheetId: ADS, requestBody: { valueInputOption: "USER_ENTERED", data } });
     }
     res.status(200).json({ ok: true, dry, tab: tab.title, added: rows.length, skipped, firstRow: rows.length ? first : null, lastRow: rows.length ? endRow : null, preview: rows.slice(0, 3) });
   } catch (e) {

@@ -634,7 +634,7 @@ function boostInfo(c) {
 }
 function markTags(c) {
   let h = ""; const b = boostInfo(c), k = killInfo(c), m = ADDONE[c.cid];
-  if (b) h += ` <span class="tag ${b.on ? "new" : ""}" title="시트 Creative Boost 탭 기록">${b.on ? "부스트 중" : "부스트 예정"} ${md(b.from)}~${md(b.last)} · $${b.budget}/일</span>`;
+  if (b) h += ` <span class="tag ${b.on ? "new" : ""}" title="시트 Creative Boost 탭 기록">${b.on ? "부스트 중" : "부스트 예정"} ${md(b.from)}~${md(b.last)}${b.budget > 0 ? ` · $${b.budget}/일` : ""}</span>`;
   if (k && k.react) h += ` <span class="tag" title="시트 Kill 탭에 ${k.date} KILL, 그 뒤 다시 켠 것으로 적혀 있습니다. 다시 켠 뒤 광고비 ${usd(k.s)} · 매출 ${usd(k.g)}">다시 켬${k.reactDate ? " " + md(k.reactDate) : ""} <span class="note">(KILL ${md(k.date)})</span>${k.s >= 1 ? ` · 이후 ROI ${(k.g / k.s).toFixed(2)}` : ""}</span>`;
   else if (k) h += k.after >= 5 ? ` <span class="tag bad" title="시트 Kill 탭에 ${k.date} 조정으로 적혀 있는데 그 뒤에도 광고비가 나갔습니다">KILL(${md(k.date)}) 뒤에도 광고비 ${usd(k.after)}</span>` : ` <span class="tag" title="시트 Kill 탭 기록">KILL됨 ${md(k.date)}</span>`;
   if (m) { const inSheet = m.t === "kill" ? !!sheetMarks().kill[c.cid] : !!sheetMarks().bst[c.cid];
@@ -659,7 +659,7 @@ function csvOut(kind) {
   d.showModal(); ta.focus(); ta.select();
 }
 // 화면 아래에 뜨는 선택 막대
-// ---------------- 시트에 등록: 체크한 소재를 광고 시트(Creative Boost 탭 · Kill 탭)에 바로 적는다. 팀 암호 필요
+// ---------------- 시트에 등록: 체크한 소재를 광고 시트(Creative Boost 탭 · Kill 탭)에 바로 적는다. 조정일 · 캠페인명 · 소재 ID만 적고 나머지는 시트 수식에 맡긴다
 // 소재 데이터의 캠페인 이름 → 시트에서 쓰는 약칭
 const CAMP_SHEET = {"First(100)": "퍼스트", "First(100) 3번들": "퍼스트 6종", "톤업선크림 (단품)": "톤업 선크림", "톤업 선크림 5번들": "톤업 번들", "비타라인 5종": "비타 5종", "비거너리 다이어트 젤리": "다이어트 젤리"};
 const sheetCamp = c => { const k = String(c.camp || "").trim(); return CAMP_SHEET[k] || k; };
@@ -670,40 +670,32 @@ function sheetDlg(kind) {
   let d = $("#shDlg"); if (!d) { d = document.createElement("dialog"); d.id = "shDlg"; d.className = "dlg"; document.body.appendChild(d); }
   d.style.cssText = "width:min(640px,calc(100vw - 24px));left:50%;top:50%;right:auto;transform:translate(-50%,-50%);margin:0";
   const today = laToday(), inp = "font:inherit;font-size:13px;border:1px solid var(--line);border-radius:6px;padding:4px 8px;background:var(--surface);color:var(--ink)";
-  let key = ""; try { key = localStorage.getItem("sheetKey") || ""; } catch (e) {}
   const sum = (A, n) => A.slice(-n).reduce((x, v) => x + (v || 0), 0);
   d.innerHTML = `<div class="card" style="display:flex;flex-direction:column;gap:12px">
     <div class="bar" style="align-items:baseline"><h3 style="margin:0;font-size:16px">시트에 ${nm} 등록 · ${L.length}개</h3><button class="chip" type="button" id="shX" style="margin-left:auto">닫기</button></div>
     ${!L.length ? `<p class="note" style="margin:0">${kind === "react" ? "체크한 소재 중 시트 Kill 탭에 적힌 소재가 없습니다. KILL됨 소재를 체크해 주세요." : "체크한 소재가 없습니다."}</p>` : `
-    <p class="note" style="margin:0">광고 시트 <b>${tabNm}</b> 탭${kind === "react" ? "에서 이 소재들의 가장 최근 KILL 행에 Reactivate 여부(Y)와 날짜를 적습니다." : " 맨 아래에 행을 추가합니다. 기존 행은 건드리지 않습니다."} 시트에 기록만 하며, TikTok 광고 관리자의 실제 조정은 따로 해야 합니다.</p>
+    <p class="note" style="margin:0">광고 시트 <b>${tabNm}</b> 탭${kind === "react" ? "에서 이 소재들의 가장 최근 KILL 행에 Reactivate 여부(Y)와 날짜를 적습니다." : " 맨 아래에 <b>조정일 · 캠페인명 · 소재 ID</b>만 적습니다. 나머지 칸은 시트 수식이 채웁니다."} 시트에 기록만 하며, TikTok 광고 관리자의 실제 조정은 따로 해야 합니다.</p>
     <div class="bar" style="gap:14px;flex-wrap:wrap">
       <label class="note">${kind === "boost" ? "조정일 (미국 기준)" : kind === "kill" ? "조정 일자 (미국 기준)" : "다시 켠 날짜"}<br><input type="date" id="shDate" value="${today}" style="${inp}"></label>
-      ${kind === "boost" ? `<label class="note">End Date<br><input type="date" id="shEnd" value="${addD(today, 3)}" style="${inp}"></label>
-      <label class="note">일 예산 ($) · 모두 같게<br><input type="number" id="shBud" min="1" step="1" placeholder="예: 20" style="${inp};width:110px"></label>` : ""}
-      <label class="note">팀 암호<br><input type="password" id="shKey" value="${esc(key)}" autocomplete="off" style="${inp};width:150px"></label>
+      <span class="note" style="align-self:flex-end">미국 서부(LA) 기준 오늘이 기본값입니다 · 지금 LA ${new Intl.DateTimeFormat("ko-KR", {timeZone: "America/Los_Angeles", month: "numeric", day: "numeric", weekday: "short", hour: "numeric", minute: "2-digit"}).format(new Date())}</span>
     </div>
-    <div style="max-height:260px;overflow:auto;border:1px solid var(--line);border-radius:8px"><table class="mini" style="width:100%"><tr><th>소재</th><th>캠페인명 (시트에 적힐 이름)</th><th>영상 ID</th>${kind === "boost" ? '<th class="n">일 예산 ($)</th>' : kind === "kill" ? '<th class="n">14일 광고비</th><th class="n">14일 매출</th>' : '<th>KILL 일자</th>'}</tr>
-      ${L.map((c, i) => `<tr><td>${c.label}</td><td>${esc(sheetCamp(c))}</td><td class="num" style="font-size:12px">${c.cid}</td>${kind === "boost" ? `<td class="n"><input type="number" class="shB" data-i="${i}" min="1" step="1" style="${inp};width:80px;text-align:right"></td>` : kind === "kill" ? `<td class="n">${usd(sum(c.spark.spend, 14))}</td><td class="n">${usd(sum(c.spark.gmv, 14))}</td>` : `<td>${md(sheetMarks().kill[c.cid].date)}</td>`}</tr>`).join("")}</table></div>
+    <div style="max-height:260px;overflow:auto;border:1px solid var(--line);border-radius:8px"><table class="mini" style="width:100%"><tr><th>소재</th><th>캠페인명 (시트에 적힐 이름)</th><th>영상 ID</th>${kind === "react" ? '<th>KILL 일자</th>' : ""}</tr>
+      ${L.map((c, i) => `<tr><td>${c.label}</td><td>${esc(sheetCamp(c))}</td><td class="num" style="font-size:12px">${c.cid}</td>${kind === "react" ? `<td>${md(sheetMarks().kill[c.cid].date)}</td>` : ""}</tr>`).join("")}</table></div>
     <div class="bar"><button class="btn" type="button" id="shGo">시트에 적기</button><span class="note" id="shMsg" style="flex:1"></span></div>`}</div>`;
   d.querySelector("#shX").onclick = () => d.close();
   if (L.length) {
     const msg = d.querySelector("#shMsg"), go = d.querySelector("#shGo");
-    const bud = d.querySelector("#shBud"); if (bud) bud.oninput = () => d.querySelectorAll(".shB").forEach(x => { x.value = bud.value; });
     go.onclick = async () => {
-      const date = d.querySelector("#shDate").value, k = d.querySelector("#shKey").value.trim(), end = kind === "boost" ? d.querySelector("#shEnd").value : "";
-      if (!date) { msg.textContent = "날짜를 넣어 주세요."; return; } if (!k) { msg.textContent = "팀 암호를 넣어 주세요."; return; }
-      if (kind === "boost" && !(end > date)) { msg.textContent = "End Date는 조정일보다 뒤여야 합니다."; return; }
-      const items = L.map((c, i) => kind === "boost" ? {cid: c.cid, camp: sheetCamp(c), end, budget: +((d.querySelector(`.shB[data-i="${i}"]`) || {}).value || 0)}
-        : kind === "kill" ? {cid: c.cid, camp: sheetCamp(c), s7: sum(c.spark.spend, 7), g7: sum(c.spark.gmv, 7), s14: sum(c.spark.spend, 14), g14: sum(c.spark.gmv, 14)} : {cid: c.cid});
-      if (kind === "boost" && items.some(x => !(x.budget > 0))) { msg.textContent = "일 예산이 비어 있는 소재가 있습니다."; return; }
+      const date = d.querySelector("#shDate").value;
+      if (!date) { msg.textContent = "날짜를 넣어 주세요."; return; }
+      const end = addD(date, 3), items = L.map(c => kind === "react" ? {cid: c.cid} : {cid: c.cid, camp: sheetCamp(c)});
       go.disabled = true; msg.textContent = "시트에 적는 중…";
       try {
-        const r = await fetch("/api/sheet", {method: "POST", headers: {"content-type": "application/json"}, body: JSON.stringify({key: k, action: kind, date, items})}).then(x => x.json());
+        const r = await fetch("/api/sheet", {method: "POST", headers: {"content-type": "application/json"}, body: JSON.stringify({action: kind, date, items})}).then(x => x.json());
         if (r.error) throw new Error(r.error);
-        try { localStorage.setItem("sheetKey", k); } catch (e) {}
         // 화면에도 바로 반영 (서버 기억은 10분 뒤 갱신)
         if (kind === "kill") L.forEach(c => { if (!(r.skipped || []).includes(c.cid)) D.raw.kills = (D.raw.kills || []).concat({date, camp: sheetCamp(c), cid: c.cid, react: "", reactDate: null}); });
-        else if (kind === "boost") items.forEach((x, i) => { if (!(r.skipped || []).includes(x.cid)) D.raw.boosts = (D.raw.boosts || []).concat({start: date, end, camp: x.camp, cid: x.cid, budget: x.budget, pid: L[i].pid || "", product: L[i].product || "", creator: L[i].creator || null, posted: L[i].posted, spark: L[i].spark}); });
+        else if (kind === "boost") items.forEach((x, i) => { if (!(r.skipped || []).includes(x.cid)) D.raw.boosts = (D.raw.boosts || []).concat({start: date, end, camp: x.camp, cid: x.cid, budget: 0, pid: L[i].pid || "", product: L[i].product || "", creator: L[i].creator || null, posted: L[i].posted, spark: L[i].spark}); });
         else (r.updated || []).forEach(u => { const kk = (D.raw.kills || []).filter(z => z.cid === u.cid).sort((a, b) => a.date < b.date ? 1 : -1)[0]; if (kk) { kk.react = "Y"; kk.reactDate = date; } });
         D._marks = null; D._acts = null;
         if (kind !== "react") L.forEach(c => { ADDONE[c.cid] = {t: kind, at: new Intl.DateTimeFormat("sv-SE", {timeZone: "Asia/Seoul"}).format(new Date())}; }); saveDone();
