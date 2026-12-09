@@ -149,7 +149,7 @@ async function adLag() {
 const PERIOD = { type: "object", properties: { a: { type: "string", description: "기준 기간 시작일 YYYY-MM-DD" }, a2: { type: "string", description: "기준 기간 끝일. 하루면 a와 같게" }, b: { type: "string", description: "비교 기간 시작일. 비우면 바로 앞의 같은 길이" }, b2: { type: "string", description: "비교 기간 끝일" } }, required: ["a"] };
 const TOOLS = [{ functionDeclarations: [
   { name: "ad_start_lag", description: "영상을 올린(포스팅) 뒤 며칠째부터 광고비가 타기 시작하는지, 언제 가장 많이 쓰이는지의 통계. '통상·보통·평균 며칠 뒤 광고가 붙나' 같은 질문에 부른다. Cloudflare의 소재별 광고 전체 기간으로 계산한다. 3~6초." },
-  { name: "load_sheet_period", description: "시트 기록까지 합친 화면과 같은 데이터를 읽는다: KILL·Creative Boost·Target ROI 변경 기록, 소재별 최근 14일 일별 광고비·매출과 게시일, 브랜드 라이브 방송 세부, 판매가, 크리에이터 30일 매출. 이런 시트 기록이 필요한데 [데이터]에 없거나 날짜가 다를 때 부른다. 10초쯤 걸린다.", parameters: PERIOD },
+  { name: "load_sheet_period", description: "시트 기록까지 합친 화면과 같은 데이터를 읽는다: KILL·Creative Boost·Target ROI 변경 기록, 소재별 최근 14일 일별 광고비·매출과 게시일, 브랜드 라이브 방송 세부, 판매가, 크리에이터 30일 매출. 매출·제품·광고·소재도 모두 들어 있으므로, 질문에 시트 기록이 하나라도 걸리면 load_period 대신 이것 하나만 부른다. [데이터]에 없거나 날짜가 다를 때 부른다. 10초쯤 걸린다.", parameters: PERIOD },
   { name: "load_period", description: "한 기간의 매출·광고·제품(채널별, 제휴/셀러 구분)·소재·라이브·크리에이터 데이터를 읽어 온다. [데이터]가 없거나, 질문한 날짜가 [데이터]의 기준기간 a·비교기간 b와 다를 때 부른다. 1~3초 걸린다. 한 기간은 31일까지.",
   parameters: PERIOD }] }];
 
@@ -158,7 +158,7 @@ const SYSTEM = `당신은 d'Alba 미국 TikTok Shop 팀의 데이터 분석 도�
 규칙
 - 질문한 날짜가 [데이터]의 기준기간 a·비교기간 b 안에 있으면 [데이터]로 바로 답합니다. 매장 전체 매출·광고비만 묻는 질문은 trend(30일)로도 답할 수 있습니다.
 - [데이터]가 없거나, 다른 날짜의 제품·소재·라이브·원인을 물으면 load_period 도구로 그 기간을 읽은 뒤 답합니다. "어제·오늘·지난주" 같은 말은 아래 [지금] 의 날짜를 기준으로 실제 날짜로 바꿉니다. 날짜를 말하지 않은 질문은 화면 기간을 뜻합니다.
-- KILL·Creative Boost·Target ROI 같은 시트 기록이 필요한데 [데이터]에 없으면 load_sheet_period 로 읽습니다. "보통 포스팅 며칠 뒤부터 광고비가 타나" 같은 일반 패턴 질문은 ad_start_lag 로 계산된 통계를 받아 답합니다.
+- KILL·Creative Boost·Target ROI 같은 시트 기록이 필요한데 [데이터]에 없으면 load_sheet_period 하나만 부릅니다(load_period 를 같이 부르지 않습니다). "보통 포스팅 며칠 뒤부터 광고비가 타나" 같은 일반 패턴 질문은 ad_start_lag 로 계산된 통계를 받아 답합니다.
 - [데이터]만 보고 "모른다"고 하지 않습니다. 도구로 알 수 있으면 먼저 도구를 부릅니다. 도구는 꼭 필요한 만큼만(보통 한 번) 부릅니다. 도구로 읽은 데이터의 값은 기간 합계입니다.
 - 도구로도 알 수 없을 때만 "데이터에 없습니다"라고 하고, 어떤 데이터가 있으면 답할 수 있는지 한 줄로 덧붙입니다.
 - 받은 데이터에 있는 숫자만 근거로 답하고 추측하지 않습니다. 어느 날짜 데이터로 답했는지 첫 줄에서 알 수 있게 씁니다.
@@ -227,7 +227,7 @@ module.exports = async (req, res) => {
     };
     let answer = "";
     for (let step = 0; step < 4 && !answer; step++) {
-      const content = await ask(step < 3 && Date.now() - T0 < 35000);
+      const content = await ask(step < 3 && Date.now() - T0 < 45000);
       const parts = content.parts || [], calls = parts.filter(p => p.functionCall);
       if (!calls.length) { answer = parts.filter(p => !p.thought).map(p => p.text || "").join("").trim(); break; }
       msgs.push({ role: "model", parts }); // 받은 그대로 돌려준다 (생각 서명 유지)
