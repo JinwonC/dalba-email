@@ -107,7 +107,7 @@ module.exports = async (req, res) => {
       sheets.spreadsheets.values.batchGet({ spreadsheetId: MAIN, ranges: [
         q1(T.prod, "A1:A"), q1(T.blive, "A1:BH"), T.alive ? q1(T.alive, "E1:E") : q1(T.prod, "A1:A1"), q1(T.ord, "A1:A"), q1(T.ord, "M1:O")] }),
       sheets.spreadsheets.values.batchGet({ spreadsheetId: ADS, ranges: [
-        q1(T.cre, `A${creTail}:A`), q1(T.camp, "A1:G"), T.pid ? q1(T.pid, "A1:C") : q1(T.camp, "A1:A1"), T.troi ? q1(T.troi, "A1:E") : q1(T.camp, "A1:A1"), q1(T.cre, "A1:W1"), T.boost ? q1(T.boost, "A3:E") : q1(T.camp, "A1:A1"), T.kill ? q1(T.kill, "A3:O") : q1(T.camp, "A1:A1")] })
+        q1(T.cre, `A${creTail}:A`), q1(T.camp, "A1:G"), T.pid ? q1(T.pid, "A1:C") : q1(T.camp, "A1:A1"), T.troi ? q1(T.troi, "A1:E") : q1(T.camp, "A1:A1"), q1(T.cre, "A1:W1"), T.boost ? q1(T.boost, "A3:E") : q1(T.camp, "A1:A1"), T.kill ? q1(T.kill, "A2:Z") : q1(T.camp, "A1:A1")] })
     ]);
     const mv = i => (mainCols.data.valueRanges[i] && mainCols.data.valueRanges[i].values) || [];
     const av = i => (adsCols.data.valueRanges[i] && adsCols.data.valueRanges[i].values) || [];
@@ -378,12 +378,14 @@ function buildBoosts(rows, cre, sDates, creatorOf, nameOf) {
   return out;
 }
 module.exports.buildBoosts = buildBoosts;
+// Kill 탭: 첫 줄이 머리말(조정 일자 · 캠페인명 · 소재 ID · … · Reactivate 여부 · Reactivate 일자). 열이 늘어도 머리말로 위치를 찾는다
 function buildKills(rows) {
-  const out = [];
-  for (const r of rows || []) {
+  const out = [], H = ((rows || [])[0] || []).map(x => String(x || "").replace(/\s/g, ""));
+  const cY = H.findIndex(x => x.includes("Reactivate여부")), cD = H.findIndex(x => x.includes("Reactivate일자"));
+  for (const r of (rows || []).slice(1)) {
     const date = dkey(r[0]), cid = String(r[2] || "").trim();
     if (!date || !/^\d{15,20}$/.test(cid)) continue;
-    out.push({ date, camp: String(r[1] || "").trim(), cid, react: String(r[13] || "").trim(), reactDate: dkey(r[14]) });
+    out.push({ date, camp: String(r[1] || "").trim(), cid, react: cY >= 0 ? String(r[cY] || "").trim() : "", reactDate: cD >= 0 ? dkey(r[cD]) : null });
   }
   return out;
 }

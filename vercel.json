@@ -18,6 +18,9 @@
     "api/why.js": {
       "maxDuration": 60
     },
+    "api/sheet.js": {
+      "maxDuration": 30
+    },
     "api/paid.js": {
       "maxDuration": 60
     },
