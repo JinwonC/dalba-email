@@ -407,6 +407,8 @@ function render(raw) {
   $("#periodNote").textContent = `${A[0] === A[1] ? md(A[0]) + "(" + DOW(A[0]) + ")" : md(A[0]) + "~" + md(A[1])} 매출을 ${B[0] === B[1] ? md(B[0]) + "(" + DOW(B[0]) + ")" : md(B[0]) + "~" + md(B[1])}와 비교합니다${D.norm ? " · 기간 길이가 달라 하루 평균으로 비교합니다" : ""}`;
   const shd = (raw.source && raw.source.sheetDates) || [];
   if (shd.length) $("#periodNote").innerHTML = esc($("#periodNote").textContent) + `<br><b>${shd.map(md).join(", ")}</b>은 TikTok API 데이터가 아직 없어 매출 시트 값으로 표시합니다.`;
+  const est = (raw.source && raw.source.splitEst) || [];
+  if (est.length) $("#periodNote").innerHTML += `<br><b>${est.map(md).join(", ")}</b>은 TikTok 유입별 데이터를 읽지 못해 제품별 브랜드 라이브·셀러 영상·상품카드 값이 추정치입니다. 새로고침하면 다시 읽습니다.`;
   const chans = [
     {id: "live", name: "브랜드 라이브", key: "sl"}, {id: "afl", name: "AF 라이브", key: "cl"}, {id: "video", name: "AF 영상", key: "cv"},
     {id: "card", name: "상품카드", key: "pc"}, {id: "sv", name: "셀러 영상", key: "sv"}].map(c => ({...c, o: o[c.key], n: n[c.key], d: n[c.key] - o[c.key]})).sort((x, y) => Math.abs(y.d) - Math.abs(x.d));
