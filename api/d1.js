@@ -31,6 +31,7 @@ module.exports = async (req, res) => {
   if (!tok || req.headers["x-agent-token"] !== tok) { res.status(401).json({ error: "x-agent-token이 맞지 않습니다" }); return; }
   try {
     const { op = "datasets", ...q } = req.query || {};
+    if (op === "whoami") { let em = ""; try { em = JSON.parse(process.env.GOOGLE_SERVICE_ACCOUNT || "{}").client_email || ""; } catch (e) {} res.status(200).json({ sheetsAccount: em }); return; } // 시트를 읽는 서비스 계정 주소 (비밀값 아님)
     if (q.limit) q.limit = Math.min(+q.limit || 5, 200); if (q.offset) q.offset = +q.offset || 0;
     res.status(200).json(await d1(String(op), q));
   } catch (e) { res.status(500).json({ error: String(e.message || e) }); }
