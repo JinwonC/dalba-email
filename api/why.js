@@ -158,7 +158,7 @@ module.exports = async (req, res) => {
     const SLB = { gmv: b0, orders: after("Attributed orders"), items: after("Attributed items sold"), imp: after("Product impressions"), clk: after("Product clicks"), atc: after("Add-to-cart count"), uclk: after("Unique clicks") };
     const zl = () => ({ gmv: 0, orders: 0, items: 0, imp: 0, clk: 0, atc: 0, uclk: 0 });
     const prods = {}, store = { a: z(), b: z() }, daily = {};
-    function z() { return { gmv: 0, sl: 0, sv: 0, cl: 0, cv: 0, pc: 0, orders: 0, items: 0, imp: 0, clk: 0, uclk: 0 }; }
+    function z() { return { gmv: 0, sl: 0, sv: 0, cl: 0, cv: 0, pc: 0, orders: 0, items: 0, imp: 0, uimp: 0, clk: 0, uclk: 0, atc: 0 }; }
     // D1 매출: 날짜별·제품별 최종 값 (d1Day). 시트 추이 행(30일)은 셀러 채널 구분의 참고값으로만 쓴다
     const sales = await salesP, trendRows = mbv(rangesMain.trend === undefined ? -1 : rangesMain.trend);
     const hintOK = [C.id, C.gmv, C.sl, C.sv, C.pc].every(i => i >= 0 && i < 34), hint = {}, sheetName = {};
@@ -188,18 +188,17 @@ module.exports = async (req, res) => {
     }
 
     const storeTr = { a: {}, b: {} };
-    const shopVis = k => (useS && sales.shop[k] && sales.shop[k].visitors > 0 ? sales.shop[k].visitors : null);
     for (const k in d1Day) { const p = per(k); if (!p) continue;
       for (const id in d1Day[k]) { const v = d1Day[k][id];
         const e = prods[id] || (prods[id] = { id, name: sheetName[id] || sales.names[id] || id, a: z(), b: z(), live: { a: zl(), b: zl() } });
         if (!e.name || e.name === id) e.name = sheetName[id] || sales.names[id] || id;
         const dd = daily[k] || (daily[k] = { gmv: 0, sl: 0, cl: 0, cv: 0, sv: 0, pc: 0 });
-        for (const f of Object.keys(e.a)) { const x = +v[f] || 0; e[p][f] += x; if (!(f === "uclk" && shopVis(k) != null)) store[p][f] += x; if (f in dd) dd[f] += x; }
+        for (const f of Object.keys(e.a)) { const x = +v[f] || 0; e[p][f] += x; store[p][f] += x; if (f in dd) dd[f] += x; }
         e.live[p].gmv += v.sl || 0; if (v.lv) for (const f in v.lv) e.live[p][f] += v.lv[f]; // 브랜드 라이브 제품 지표도 API 값
         // 노출·방문이 어느 채널에서 나왔는지 (라이브 · 영상 · 상품카드)
         if (v.tr) { e.tr = e.tr || { a: {}, b: {} }; for (const c in v.tr) { const t = e.tr[p][c] = e.tr[p][c] || { imp: 0, uv: 0, cust: 0 }, u = storeTr[p][c] = storeTr[p][c] || { imp: 0, uv: 0, cust: 0 }; t.imp += v.tr[c][0]; t.uv += v.tr[c][1]; t.cust += v.tr[c][2] || 0; u.imp += v.tr[c][0]; u.uv += v.tr[c][1]; u.cust += v.tr[c][2] || 0; } }
       }
-      if (shopVis(k) != null) store[p].uclk += shopVis(k); } // 매장 방문 = 매장 분석의 순방문자 (제품별 방문을 더하면 같은 사람이 겹친다)
+    } // 매장 방문 = 제품별 unique click 합 (팀 결정 2026-12-09. 시트와 같은 기준)
 
     // ── 30일 추이 (스토어·채널)
     const ti = Object.fromEntries(tDates.map((k, i) => [k, i]));
@@ -211,8 +210,7 @@ module.exports = async (req, res) => {
       for (const f of ["gmv", "sl", "cl", "cv", "pc", "sv", "orders", "uclk", "imp"]) { const o = afOf(k, id, f); if (o != null) trend[f][i] += o; else if (C[f] >= 0) trend[f][i] += num(r[C[f]]); }
     }
     for (const k in d1Day) { const i = ti[k]; if (i === undefined) continue;
-      for (const id in d1Day[k]) { const v = d1Day[k][id]; for (const f of ["gmv", "sl", "cl", "cv", "pc", "sv", "orders", "uclk", "imp"]) if (!(f === "uclk" && shopVis(k) != null)) trend[f][i] += v[f] || 0; }
-      if (shopVis(k) != null) trend.uclk[i] += shopVis(k); }
+      for (const id in d1Day[k]) { const v = d1Day[k][id]; for (const f of ["gmv", "sl", "cl", "cv", "pc", "sv", "orders", "uclk", "imp"]) trend[f][i] += v[f] || 0; } }
 
     // ── 광고: 캠페인(상품/라이브 광고비) + PID 매칭 + TROI
     // 시트 캠페인 탭의 PRODUCT ID 열은 D1에 없다 → 시트에서 캠페인ID별로 모아 두고 D1 행에 붙인다
@@ -452,7 +450,7 @@ async function salesFromD1(lo30, hi) {
   const src = (o, g) => { o = o || {}; return [amt(o[g]), num(o.product_impressions), num(o.unique_clicks), num(o.estimated_customers)]; };
   if (!psR) out.psErr = true; // 두 번 다 실패 → 추정으로 계산하고 source.splitEst 로 알린다
   for (const r of psR || []) { const d = parse(r), k = r.date, t = d.total_performance; if (!k || !d.id || !t) continue;
-    (out.ps[k] = out.ps[k] || {})[String(d.id)] = { gmv: amt(t.gmv), orders: num(t.orders), items: num(t.items_sold), imp: num(t.product_impressions), clk: num(t.product_clicks), uclk: num(t.unique_clicks),
+    (out.ps[k] = out.ps[k] || {})[String(d.id)] = { gmv: amt(t.gmv), orders: num(t.orders), items: num(t.items_sold), imp: num(t.product_impressions), uimp: num(t.unique_product_impressions), clk: num(t.product_clicks), uclk: num(t.unique_clicks), atc: num(t.add_cart_count),
       sl: src(d.seller_live_performance, "attributed_gmv"), sv: src(d.seller_video_performance, "attributed_gmv"), pc: src(d.seller_product_card_performance, "attributed_gmv"),
       cl: src(d.affiliate_live_performance, "live_attributed_gmv"), cv: src(d.affiliate_video_performance, "attributed_video_gmv"),
       lv: (L => ({ orders: num(L.attributed_orders), items: num(L.attributed_sold_items), imp: num(L.product_impressions), clk: num(L.product_clicks), atc: num(L.add_cart_count), uclk: num(L.unique_clicks) }))(d.seller_live_performance || {}) }; }
@@ -504,7 +502,7 @@ function splitSales(S, hint) {
     const o = out[k] = {};
     for (const id in S.ps[k]) { const v = S.ps[k][id]; if (!(v.gmv > 0 || v.orders > 0 || v.imp > 0)) continue; const tr = {};
       for (const c of ["cv", "cl", "sv", "sl", "pc"]) tr[c] = [v[c][1], v[c][2], v[c][3]];
-      o[id] = { gmv: v.gmv, orders: v.orders, items: v.items, cl: v.cl[0], cv: v.cv[0], sl: v.sl[0], sv: v.sv[0], pc: v.pc[0], imp: v.imp, clk: v.clk, uclk: v.uclk, tr, lv: v.lv }; }
+      o[id] = { gmv: v.gmv, orders: v.orders, items: v.items, cl: v.cl[0], cv: v.cv[0], sl: v.sl[0], sv: v.sv[0], pc: v.pc[0], imp: v.imp, uimp: v.uimp, clk: v.clk, uclk: v.uclk, atc: v.atc, tr, lv: v.lv }; }
     Object.defineProperty(o, "_real", { value: true, enumerable: false });
   }
   for (const k of Object.keys(S.pd)) { if (out[k]) continue;
