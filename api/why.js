@@ -103,6 +103,8 @@ module.exports = async (req, res) => {
     const creTail = Math.max(2, ((T.cre.gridProperties || {}).rowCount || 150000) - 150000);
     // 광고(캠페인·소재)는 Cloudflare D1(TikTok API 원본)에서 먼저 읽는다. 실패하거나 기간이 모자라면 아래에서 시트로 돌아간다.
     const d1P = q.ads === "sheet" || !process.env.DATA_API_KEY ? Promise.resolve(null) : adsFromD1(lo30, lo14, hi).catch(e => ({ error: String(e.message || e) }));
+    // 매출(제품·매장)도 D1에서 받는다. 총액·주문·제휴 채널은 D1 값, 셀러 채널 구분만 시트를 참고한다 (salesFromD1 설명 참고)
+    const salesP = q.sales === "sheet" || !process.env.DATA_API_KEY ? Promise.resolve(null) : salesFromD1(lo30, hi).catch(e => ({ error: String(e.message || e) }));
     const [mainCols, adsCols] = await Promise.all([
       sheets.spreadsheets.values.batchGet({ spreadsheetId: MAIN, ranges: [
         q1(T.prod, "A1:A"), q1(T.blive, "A1:BH"), T.alive ? q1(T.alive, "E1:E") : q1(T.prod, "A1:A1"), q1(T.ord, "A1:A"), q1(T.ord, "M1:O")] }),
@@ -154,23 +156,45 @@ module.exports = async (req, res) => {
     const zl = () => ({ gmv: 0, orders: 0, items: 0, imp: 0, clk: 0, atc: 0, uclk: 0 });
     const prods = {}, store = { a: z(), b: z() }, daily = {};
     function z() { return { gmv: 0, sl: 0, sv: 0, cl: 0, cv: 0, pc: 0, orders: 0, items: 0, imp: 0, clk: 0, uclk: 0 }; }
+    // D1 매출: 날짜별·제품별 최종 값 (d1Day). 시트 추이 행(30일)은 셀러 채널 구분의 참고값으로만 쓴다
+    const sales = await salesP, trendRows = mbv(rangesMain.trend === undefined ? -1 : rangesMain.trend);
+    const hintOK = [C.id, C.gmv, C.sl, C.sv, C.pc].every(i => i >= 0 && i < 34), hint = {}, sheetName = {};
+    if (hintOK) for (const r of trendRows) { const k = dkey(r[0]), id = String(r[C.id] || "").trim(); if (!k || !id) continue;
+      (hint[k] = hint[k] || {})[id] = { gmv: num(r[C.gmv]), sl: num(r[C.sl]), sv: num(r[C.sv]), pc: num(r[C.pc]) }; if (C.name >= 0 && C.name < 34 && r[C.name]) sheetName[id] = String(r[C.name]); }
+    const useS = !!(sales && !sales.error && Object.keys(sales.pd).length);
+    // 시트 합계가 D1과 맞는 날은 시트 값을 그대로 쓴다(채널 구분이 시트 쪽이 정확). 시트가 비었거나 D1과 다른 날만 D1 값으로 채운다.
+    const d1Day = useS ? splitSales(sales, hint) : {}; for (const k of Object.keys(d1Day)) if (!d1Day[k]._est) delete d1Day[k];
+    const estDates = Object.keys(d1Day).filter(k => per(k)).sort(), estTrend = Object.keys(d1Day).sort();
+    const salesWhy = !sales ? (q.sales === "sheet" ? "요청" : "DATA_API_KEY 없음") : sales.error ? sales.error : useS ? "" : "D1에 그 기간 매출이 없음";
     for (const r of mbv(rangesMain.prod)) {
       const k = dkey(r[0]); const p = k && per(k); if (!p) continue;
       const id = String(r[C.id] || "").trim(); if (!id) continue;
+      if (d1Day[k]) continue; // 시트가 D1과 다른 날: 아래에서 D1 값으로 넣는다
       const e = prods[id] || (prods[id] = { id, name: String(r[C.name] || ""), a: z(), b: z(), live: { a: zl(), b: zl() } });
       for (const f in SLB) if (SLB[f] >= 0) e.live[p][f] += num(r[SLB[f]]);
       const dd = daily[k] || (daily[k] = { gmv: 0, sl: 0, cl: 0, cv: 0, sv: 0, pc: 0 });
       for (const f of Object.keys(e.a)) { const v = C[f] >= 0 ? num(r[C[f]]) : 0; e[p][f] += v; store[p][f] += v; if (f in dd) dd[f] += v; }
     }
 
+    for (const k in d1Day) { const p = per(k); if (!p) continue;
+      for (const id in d1Day[k]) { if (id === "_est") continue; const v = d1Day[k][id];
+        const e = prods[id] || (prods[id] = { id, name: sheetName[id] || sales.names[id] || id, a: z(), b: z(), live: { a: zl(), b: zl() } });
+        if (!e.name || e.name === id) e.name = sheetName[id] || sales.names[id] || id;
+        const dd = daily[k] || (daily[k] = { gmv: 0, sl: 0, cl: 0, cv: 0, sv: 0, pc: 0 });
+        for (const f of Object.keys(e.a)) { const x = v[f] || 0; e[p][f] += x; store[p][f] += x; if (f in dd) dd[f] += x; }
+        e.live[p].gmv += v.sl || 0;
+      } }
+
     // ── 30일 추이 (스토어·채널)
     const ti = Object.fromEntries(tDates.map((k, i) => [k, i]));
     const zeros = () => tDates.map(() => 0);
     const trend = { dates: tDates, gmv: zeros(), sl: zeros(), cl: zeros(), cv: zeros(), pc: zeros(), sv: zeros(), orders: zeros(), uclk: zeros(), imp: zeros(), adSpend: zeros(), adLive: zeros(), adGmv: zeros() };
-    for (const r of mbv(rangesMain.trend === undefined ? -1 : rangesMain.trend)) {
-      const k = dkey(r[0]); const i = ti[k]; if (i === undefined || !String(r[C.id] || "").trim()) continue;
+    for (const r of trendRows) {
+      const k = dkey(r[0]); const i = ti[k]; if (i === undefined || d1Day[k] || !String(r[C.id] || "").trim()) continue;
       for (const f of ["gmv", "sl", "cl", "cv", "pc", "sv", "orders", "uclk", "imp"]) if (C[f] >= 0) trend[f][i] += num(r[C[f]]);
     }
+    for (const k in d1Day) { const i = ti[k]; if (i === undefined) continue;
+      for (const id in d1Day[k]) { if (id === "_est") continue; const v = d1Day[k][id]; for (const f of ["gmv", "sl", "cl", "cv", "pc", "sv", "orders", "uclk", "imp"]) trend[f][i] += v[f] || 0; } }
 
     // ── 광고: 캠페인(상품/라이브 광고비) + PID 매칭 + TROI
     // 시트 캠페인 탭의 PRODUCT ID 열은 D1에 없다 → 시트에서 캠페인ID별로 모아 두고 D1 행에 붙인다
@@ -320,13 +344,13 @@ module.exports = async (req, res) => {
       .filter(c => (c.a && c.a.gmv > 0) || (c.b && c.b.gmv > 0));
 
     const out = {
-      periods: { a: [a, a2], b: [b, b2], days }, avail,
+      periods: { a: [a, a2], b: [b, b2], days }, avail: { ...avail, prod: !!prodSpan || Object.keys(d1Day).some(k => per(k)) },
       store, ads, daily, trend, sparkDates: sDates, topCreators,
       products: Object.values(prods).map(p => ({ ...p, ads: adByPid[p.id] || null, price: { a: priceOf(price.a[p.id]), b: priceOf(price.b[p.id]) } })).sort((x, y) => (y.a.gmv + y.b.gmv) - (x.a.gmv + x.b.gmv)),
       creatives, troi, boosts, kills, firstSales: cviews.firstSales, posters: cviews.posters, ...(cvErr ? { creatorViewsError: cvErr } : {}),
       brandLive: { a: blive.a, b: blive.b, lastBeforeA: lastPrev, daily: bday },
       afLive: creators,
-      source: { main: MAIN, ads: ADS, adsFrom: useD1 ? "d1" : "sheet", ...(adsWhy ? { adsNote: adsWhy } : {}), tabs: Object.fromEntries(Object.entries(T).map(([k, v]) => [k, v ? v.title : null])) }
+      source: { main: MAIN, ads: ADS, adsFrom: useD1 ? "d1" : "sheet", ...(adsWhy ? { adsNote: adsWhy } : {}), salesCheck: useS ? "d1" : "none", ...(salesWhy ? { salesNote: salesWhy } : {}), ...(estDates.length ? { d1Dates: estDates } : {}), ...(estTrend.length ? { d1TrendDates: estTrend } : {}), tabs: Object.fromEntries(Object.entries(T).map(([k, v]) => [k, v ? v.title : null])) }
     };
     MEM[ck] = { ts: Date.now(), val: out };
     send(res, out);
@@ -358,6 +382,61 @@ async function adsFromD1(lo30, lo14, hi) {
   for (const x of out.item) { const k = dkey(x["날짜"]); if (k && k > out.itemMax) out.itemMax = k; }
   return out;
 }
+// Cloudflare D1에서 매출 원본을 받는다 (dalba-check 가 TikTok Shop API로 매일 쌓는 값).
+//  product_daily          제품×일자 매출·주문·수량            → 시트 '제품별 유입매출 RAW'의 GMV·Orders·Items 와 같다 (12/6 대조: 일치)
+//  product_channel_daily  제품×일자×콘텐츠 유형(LIVE·VIDEO·PRODUCT_CARD), 제휴 주문 금액·유입 지표
+//                         → 제휴 금액은 시트의 Creator LIVE/video-attributed GMV 와 같다 (대조: 일치).
+//                           유형별 합계(total)는 시트·매장 분석과 귀속 방식이 달라 그대로 쓰지 않는다.
+//  shop_daily             매장 일자별 LIVE·VIDEO·PRODUCT_CARD 매출   → 시트의 (셀러+제휴) 채널 합과 같다 (대조: 일치)
+let NAME_MEM = null;
+async function salesFromD1(lo30, hi) {
+  const { d1, d1Rows } = require("./d1.js");
+  const parse = r => (typeof r.data === "string" ? JSON.parse(r.data) : r.data) || {};
+  const amt = v => num(v && typeof v === "object" ? v.amount : v);
+  const chunk = n => { const out = []; for (let k = lo30; k <= hi; k = addDays(k, n)) { const e = addDays(k, n - 1); out.push([k, e > hi ? hi : e]); } return out; };
+  const all = async (ds, n) => (await Promise.all(chunk(n).map(([f, t]) => d1Rows(ds, f, t)))).flat();
+  const namesP = NAME_MEM && Date.now() - NAME_MEM.ts < 3600000 ? Promise.resolve(NAME_MEM.m) : d1("products").then(j => { const m = {}; for (const r of j.rows || []) m[r.product_id] = r.name; NAME_MEM = { ts: Date.now(), m }; return m; }).catch(() => ({}));
+  const [pdR, pcR, shR, names] = await Promise.all([all("product_daily", 16), all("product_channel_daily", 8), d1Rows("shop_daily", lo30, hi), namesP]);
+  const out = { pd: {}, pc: {}, shop: {}, names };
+  for (const r of pdR) { const d = parse(r), k = r.date, o = d.overall_performance || {}; if (!k || !d.id) continue; (out.pd[k] = out.pd[k] || {})[String(d.id)] = { gmv: amt(o.gmv), orders: num(o.orders), items: num(o.items_sold) }; }
+  for (const r of pcR) { const d = parse(r), k = r.date; if (!k || !d.product_id) continue; const T = d.traffic || {};
+    ((out.pc[k] = out.pc[k] || {})[String(d.product_id)] = out.pc[k][String(d.product_id)] || {})[d.content_type] = { tot: num((d.total || {}).gmv), af: Math.max(0, num((d.affiliate || {}).gmv)), imp: num(T.impressions), pv: num(T.page_views), upv: num(T.avg_unique_page_views) }; }
+  for (const r of shR) { const d = parse(r), k = r.date, g = (d.sales || {}).gmv || {}; if (!k) continue; const o = out.shop[k] = { gmv: amt(g.overall) }; for (const x of g.breakdowns || []) o[x.type] = amt(x.gmv); }
+  return out;
+}
+// 날짜별·제품별 최종 값. cl(AF 라이브)·cv(AF 영상)는 제휴 주문 금액 그대로.
+// 셀러 몫(매출 − 제휴 라이브·영상·상품카드)을 sl(브랜드 라이브)·sv(셀러 영상)·pc(상품카드)로 나누는 비율은
+//   · 그 날 시트 합계가 D1과 맞으면(0.5% 이내) 시트의 제품별 비율을 쓴다 → 예전 화면과 같은 값
+//   · 시트가 비었거나 틀린 날은 D1 유형별 값을 출발점으로, 채널 합이 매장 분석(shop_daily)과 맞도록 맞춘다 → 매장 합은 정확, 제품별 구분은 추정 (_est)
+function splitSales(S, hint) {
+  const out = {}, Z = { tot: 0, af: 0, imp: 0, pv: 0, upv: 0 };
+  for (const k of Object.keys(S.pd)) {
+    const P = S.pd[k], CH = S.pc[k] || {}, H = hint[k] || null, sh = S.shop[k] || null;
+    let dsum = 0, hsum = 0; for (const id in P) dsum += P[id].gmv; if (H) for (const id in H) hsum += H[id].gmv;
+    const sane = !!H && Math.abs(hsum - dsum) <= dsum * 0.005 + 1;
+    const rows = [], af = [0, 0, 0];
+    for (const id in P) { const c = CH[id] || {}, L = c.LIVE || Z, V = c.VIDEO || Z, K = c.PRODUCT_CARD || Z, G = P[id].gmv;
+      const imp = L.imp + V.imp + K.imp; if (!(G > 0 || P[id].orders > 0 || imp > 0)) continue;
+      const R = Math.max(0, G - L.af - V.af - K.af); af[0] += L.af; af[1] += V.af; af[2] += K.af;
+      let w = sane && H[id] ? [H[id].sl, H[id].sv, H[id].pc] : [Math.max(0, L.tot - L.af), Math.max(0, V.tot - V.af), Math.max(0, K.tot - K.af)];
+      w = w.map(x => (x > 0 ? x : 0)); let ws = w[0] + w[1] + w[2]; if (!(ws > 0)) { w = [0, 0, 1]; ws = 1; }
+      rows.push({ id, R, x: w.map(v => R * v / ws), v: { gmv: G, orders: P[id].orders, items: P[id].items, cl: L.af, cv: V.af, imp, clk: L.pv + V.pv + K.pv, uclk: L.upv + V.upv + K.upv } });
+    }
+    if (!sane && sh) { // 채널 합을 매장 분석 값에 맞춘다 (행 합 = 제품 셀러 몫, 열 합 = 매장 셀러 채널)
+      let T = [Math.max(0, (sh.LIVE || 0) - af[0]), Math.max(0, (sh.VIDEO || 0) - af[1]), Math.max(0, (sh.PRODUCT_CARD || 0) - af[2])];
+      const ts = T[0] + T[1] + T[2], rs = rows.reduce((x, r) => x + r.R, 0);
+      if (ts > 0 && rs > 0) { T = T.map(v => v * rs / ts);
+        for (let it = 0; it < 12; it++) {
+          for (let j = 0; j < 3; j++) { const cs = rows.reduce((x, r) => x + r.x[j], 0); if (cs > 0) for (const r of rows) r.x[j] *= T[j] / cs; }
+          for (const r of rows) { const q = r.x[0] + r.x[1] + r.x[2]; if (q > 0) for (let j = 0; j < 3; j++) r.x[j] *= r.R / q; }
+        } }
+    }
+    const o = out[k] = {}; for (const r of rows) o[r.id] = { ...r.v, sl: r.x[0], sv: r.x[1], pc: r.x[2] };
+    if (!sane) Object.defineProperty(o, "_est", { value: true, enumerable: false });
+  }
+  return out;
+}
+module.exports.splitSales = splitSales;
 function buildBoosts(rows, cre, sDates, creatorOf, nameOf) {
   const w0 = sDates[0], byCid = {};
   for (const e of Object.values(cre)) {
