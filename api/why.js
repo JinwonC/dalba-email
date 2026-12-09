@@ -185,14 +185,16 @@ module.exports = async (req, res) => {
       for (const f of Object.keys(e.a)) { const o = afOf(k, id, f), v = o != null ? o : (C[f] >= 0 ? num(r[C[f]]) : 0); e[p][f] += v; store[p][f] += v; if (f in dd) dd[f] += v; }
     }
 
+    const shopVis = k => (useS && sales.shop[k] && sales.shop[k].visitors > 0 ? sales.shop[k].visitors : null);
     for (const k in d1Day) { const p = per(k); if (!p) continue;
       for (const id in d1Day[k]) { const v = d1Day[k][id];
         const e = prods[id] || (prods[id] = { id, name: sheetName[id] || sales.names[id] || id, a: z(), b: z(), live: { a: zl(), b: zl() } });
         if (!e.name || e.name === id) e.name = sheetName[id] || sales.names[id] || id;
         const dd = daily[k] || (daily[k] = { gmv: 0, sl: 0, cl: 0, cv: 0, sv: 0, pc: 0 });
-        for (const f of Object.keys(e.a)) { const x = v[f] || 0; e[p][f] += x; store[p][f] += x; if (f in dd) dd[f] += x; }
+        for (const f of Object.keys(e.a)) { const x = v[f] || 0; e[p][f] += x; if (!(f === "uclk" && shopVis(k) != null)) store[p][f] += x; if (f in dd) dd[f] += x; }
         e.live[p].gmv += v.sl || 0;
-      } }
+      }
+      if (shopVis(k) != null) store[p].uclk += shopVis(k); } // 매장 방문 = 매장 분석의 순방문자 (제품별 방문을 더하면 같은 사람이 겹친다)
 
     // ── 30일 추이 (스토어·채널)
     const ti = Object.fromEntries(tDates.map((k, i) => [k, i]));
@@ -204,7 +206,8 @@ module.exports = async (req, res) => {
       for (const f of ["gmv", "sl", "cl", "cv", "pc", "sv", "orders", "uclk", "imp"]) { const o = afOf(k, id, f); if (o != null) trend[f][i] += o; else if (C[f] >= 0) trend[f][i] += num(r[C[f]]); }
     }
     for (const k in d1Day) { const i = ti[k]; if (i === undefined) continue;
-      for (const id in d1Day[k]) { const v = d1Day[k][id]; for (const f of ["gmv", "sl", "cl", "cv", "pc", "sv", "orders", "uclk", "imp"]) trend[f][i] += v[f] || 0; } }
+      for (const id in d1Day[k]) { const v = d1Day[k][id]; for (const f of ["gmv", "sl", "cl", "cv", "pc", "sv", "orders", "uclk", "imp"]) if (!(f === "uclk" && shopVis(k) != null)) trend[f][i] += v[f] || 0; }
+      if (shopVis(k) != null) trend.uclk[i] += shopVis(k); }
 
     // ── 광고: 캠페인(상품/라이브 광고비) + PID 매칭 + TROI
     // 시트 캠페인 탭의 PRODUCT ID 열은 D1에 없다 → 시트에서 캠페인ID별로 모아 두고 D1 행에 붙인다
@@ -419,7 +422,7 @@ async function salesFromD1(lo30, hi) {
   for (const r of pdR) { const d = parse(r), k = r.date, o = d.overall_performance || {}; if (!k || !d.id) continue; (out.pd[k] = out.pd[k] || {})[String(d.id)] = { gmv: amt(o.gmv), orders: num(o.orders), items: num(o.items_sold) }; }
   for (const r of pcR) { const d = parse(r), k = r.date; if (!k || !d.product_id) continue; const T = d.traffic || {};
     ((out.pc[k] = out.pc[k] || {})[String(d.product_id)] = out.pc[k][String(d.product_id)] || {})[d.content_type] = { tot: num((d.total || {}).gmv), af: Math.max(0, num((d.affiliate || {}).gmv)), imp: num(T.impressions), pv: num(T.page_views), upv: num(T.avg_unique_page_views) }; }
-  for (const r of shR) { const d = parse(r), k = r.date, g = (d.sales || {}).gmv || {}; if (!k) continue; const o = out.shop[k] = { gmv: amt(g.overall) }; for (const x of g.breakdowns || []) o[x.type] = amt(x.gmv); }
+  for (const r of shR) { const d = parse(r), k = r.date, g = (d.sales || {}).gmv || {}; if (!k) continue; const o = out.shop[k] = { gmv: amt(g.overall), visitors: num((d.traffic || {}).avg_visitors) }; for (const x of g.breakdowns || []) o[x.type] = amt(x.gmv); }
   return out;
 }
 // D1 제휴 주문(affiliate_orders, 주문 생성일 LA 기준) → 시트 '주문별 AF 매출 RAW' 와 같은 칸 배치의 행.
