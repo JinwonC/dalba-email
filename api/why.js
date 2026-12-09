@@ -107,6 +107,7 @@ module.exports = async (req, res) => {
     const ordP = q.sales === "sheet" || !process.env.DATA_API_KEY ? Promise.resolve(null)
       : Promise.race([ordersFromD1(lo30, hi), new Promise((_, rj) => setTimeout(() => rj(new Error("D1 제휴 주문 응답 지연")), 20000))]).catch(e => ({ error: String(e.message || e) }));
     const salesP = q.sales === "sheet" || !process.env.DATA_API_KEY ? Promise.resolve(null) : salesFromD1(lo30, hi).catch(e => ({ error: String(e.message || e) }));
+    const liveP = q.live === "sheet" || q.sales === "sheet" || !process.env.DATA_API_KEY ? Promise.resolve(null) : liveFromD1(lo30, hi).catch(e => ({ error: String(e.message || e) }));
     const [mainCols, adsCols] = await Promise.all([
       sheets.spreadsheets.values.batchGet({ spreadsheetId: MAIN, ranges: [
         q1(T.prod, "A1:A"), q1(T.blive, "A1:BH"), T.alive ? q1(T.alive, "E1:E") : q1(T.prod, "A1:A1"), q1(T.ord, "A1:A"), q1(T.ord, "M1:O")] }),
@@ -176,7 +177,7 @@ module.exports = async (req, res) => {
       const k = dkey(r[0]); const p = k && per(k); if (!p) continue;
       const id = String(r[C.id] || "").trim(); if (!id) continue;
       if (d1Day[k]) { // 매출은 아래에서 D1 값으로 넣는다. 브랜드 라이브 제품 지표만 시트에서 (시트가 맞는 날)
-        if (sheetOK[k] && d1Day[k][id]) { const e = prods[id] || (prods[id] = { id, name: String(r[C.name] || ""), a: z(), b: z(), live: { a: zl(), b: zl() } });
+        if (sheetOK[k] && d1Day[k][id] && !d1Day[k]._real) { const e = prods[id] || (prods[id] = { id, name: String(r[C.name] || ""), a: z(), b: z(), live: { a: zl(), b: zl() } });
           for (const f in SLB) if (f !== "gmv" && SLB[f] >= 0) e.live[p][f] += num(r[SLB[f]]); }
         continue;
       }
@@ -193,8 +194,8 @@ module.exports = async (req, res) => {
         const e = prods[id] || (prods[id] = { id, name: sheetName[id] || sales.names[id] || id, a: z(), b: z(), live: { a: zl(), b: zl() } });
         if (!e.name || e.name === id) e.name = sheetName[id] || sales.names[id] || id;
         const dd = daily[k] || (daily[k] = { gmv: 0, sl: 0, cl: 0, cv: 0, sv: 0, pc: 0 });
-        for (const f of Object.keys(e.a)) { const x = v[f] || 0; e[p][f] += x; if (!(f === "uclk" && shopVis(k) != null)) store[p][f] += x; if (f in dd) dd[f] += x; }
-        e.live[p].gmv += v.sl || 0;
+        for (const f of Object.keys(e.a)) { const x = +v[f] || 0; e[p][f] += x; if (!(f === "uclk" && shopVis(k) != null)) store[p][f] += x; if (f in dd) dd[f] += x; }
+        e.live[p].gmv += v.sl || 0; if (v.lv) for (const f in v.lv) e.live[p][f] += v.lv[f]; // 브랜드 라이브 제품 지표도 API 값
         // 노출·방문이 어느 채널에서 나왔는지 (라이브 · 영상 · 상품카드)
         if (v.tr) { e.tr = e.tr || { a: {}, b: {} }; for (const c in v.tr) { const t = e.tr[p][c] = e.tr[p][c] || { imp: 0, uv: 0, cust: 0 }, u = storeTr[p][c] = storeTr[p][c] || { imp: 0, uv: 0, cust: 0 }; t.imp += v.tr[c][0]; t.uv += v.tr[c][1]; t.cust += v.tr[c][2] || 0; u.imp += v.tr[c][0]; u.uv += v.tr[c][1]; u.cust += v.tr[c][2] || 0; } }
       }
@@ -340,10 +341,22 @@ module.exports = async (req, res) => {
     const blive = { a: [], b: [] };
     const bday = { dates: tDates, minutes: zeros(), impr: zeros(), viewers: zeros(), clicks: zeros(), orders: zeros(), gmv: zeros() };
     let lastPrev = null;
+    const sheetSess = [], brandH = new Set(["dalba_global"]);
     for (const r of BL.slice(1)) {
       const k = dkey(r[0]); if (!k || r.length < 8) continue;
       const s = { date: k, handle: r[bcols.handle], title: r[bcols.title], start: r[bcols.start], minutes: mins(r[bcols.dur]) };
       for (const f of ["gmv", "items", "sku", "cust", "orders", "viewers", "views", "clicks", "impr", "avgview", "followers", "auction"]) s[f] = bcols[f] >= 0 ? num(r[bcols[f]]) : 0;
+      if (s.handle) brandH.add(String(s.handle).trim().toLowerCase()); sheetSess.push(s);
+    }
+    // 방송 값은 TikTok API(D1 live_sessions)가 기준. API에 없는 칸(라이브 노출·주문 수·옥션)만 같은 방송의 시트 값을 붙인다. D1에 없는 날은 시트 그대로.
+    const liveD = await liveP, useL = !!(liveD && !liveD.error && liveD.rows.length), liveDays = useL ? liveD.days : {};
+    const hm = v => { const m = String(v || "").match(/(\d{1,2}):(\d{2})/); return m ? +m[1] * 60 + +m[2] : -1; };
+    const allSess = sheetSess.filter(s => !liveDays[s.date]);
+    if (useL) for (const x of liveD.rows) { if (!brandH.has(x.h)) continue;
+      const m = sheetSess.filter(s => s.date === x.date && String(s.handle).trim().toLowerCase() === x.h && Math.abs(hm(s.start) - hm(x.start)) <= 3)[0];
+      allSess.push({ date: x.date, handle: x.h, title: x.title, start: x.start, minutes: x.minutes, gmv: x.gmv, items: x.items, sku: x.sku, cust: x.cust, orders: m ? m.orders : x.sku, viewers: x.viewers, views: x.views, clicks: x.clicks, impr: m ? m.impr : 0, avgview: x.avgview, followers: x.followers, auction: m ? m.auction : 0 }); }
+    allSess.sort((x, y) => (x.date < y.date ? -1 : x.date > y.date ? 1 : hm(x.start) - hm(y.start)));
+    for (const s of allSess) { const k = s.date;
       if (ti[k] !== undefined && s.handle === "dalba_global") for (const f of ["minutes", "impr", "viewers", "clicks", "orders", "gmv"]) bday[f][ti[k]] += s[f];
       const p = per(k); if (p) blive[p].push(s);
       else if (k < a && (!lastPrev || k >= lastPrev[0].date) && s.handle === "dalba_global") { if (lastPrev && lastPrev[0].date !== k) lastPrev = null; (lastPrev = lastPrev || []).push(s); }
@@ -364,6 +377,17 @@ module.exports = async (req, res) => {
         e.sessions++; e.minutes += mins(r[ac.dur]); e.gmv += num(r[ac.gmv]); e.items += num(r[ac.items]); e.viewers += num(r[ac.viewers]); e.clicks += num(r[ac.clicks]);
       }
     }
+    if (useL) { // 제휴 라이브도 D1에 있는 날은 API 값으로 바꾼다
+      for (const p of ["a", "b"]) afl[p] = {}; for (const h in aspark) delete aspark[h];
+      const put = (k, h, v) => { if (si[k] !== undefined) { const sp = aspark[h] || (aspark[h] = sDates.map(() => 0)); sp[si[k]] += v.gmv; }
+        const p = per(k); if (!p) return; const e = afl[p][h] || (afl[p][h] = { sessions: 0, minutes: 0, gmv: 0, items: 0, viewers: 0, clicks: 0 });
+        e.sessions++; e.minutes += v.minutes; e.gmv += v.gmv; e.items += v.items; e.viewers += v.viewers; e.clicks += v.clicks; };
+      for (const x of liveD.rows) if (!brandH.has(x.h)) put(x.date, x.h, x);
+      if (aliveSpan) { const AH = mbv(rangesMain.aliveH)[0] || [], ai = n => colIndex(AH, n), ac = { h: ai("Handle"), start: ai("Start time"), dur: ai("LIVE duration"), gmv: ai("LIVE-attributed GMV"), items: ai("LIVE-attributed items sold"), viewers: ai("Viewers"), clicks: ai("LIVE product clicks") };
+        for (const r of mbv(rangesMain.alive)) { const k = dkey(r[ac.start]), h = String(r[ac.h] || "").trim().toLowerCase(); if (!k || !h || liveDays[k]) continue;
+          put(k, h, { minutes: mins(r[ac.dur]), gmv: num(r[ac.gmv]), items: num(r[ac.items]), viewers: num(r[ac.viewers]), clicks: num(r[ac.clicks]) }); } }
+    }
+    const liveSheetDates = [...new Set([...sheetSess.map(s => s.date)].filter(k => per(k) && !liveDays[k]))].sort();
     const creators = [...new Set([...Object.keys(afl.a), ...Object.keys(afl.b)])]
       .map(h => ({ h, a: afl.a[h] || null, b: afl.b[h] || null, products: { a: liveCP.a[h] || {}, b: liveCP.b[h] || {} }, spark: (aspark[h] || []).map(Math.round) }))
       .filter(c => (c.a && c.a.gmv > 0) || (c.b && c.b.gmv > 0));
@@ -375,7 +399,7 @@ module.exports = async (req, res) => {
       creatives, troi, boosts, kills, firstSales: cviews.firstSales, posters: cviews.posters, ...(cvErr ? { creatorViewsError: cvErr } : {}),
       brandLive: { a: blive.a, b: blive.b, lastBeforeA: lastPrev, daily: bday },
       afLive: creators,
-      source: { main: MAIN, ads: ADS, adsFrom: useD1 ? "d1" : "sheet", ...(adsWhy ? { adsNote: adsWhy } : {}), salesFrom: useS ? "d1" : "sheet", ...(salesWhy ? { salesNote: salesWhy } : {}), ...(sheetDates.length ? { sheetDates } : {}), ...(estDates.length ? { splitEst: estDates } : {}), ordersFrom: useO ? "d1" : "sheet", ...(ordWhy ? { ordersNote: ordWhy } : {}), liveFrom: "sheet", tabs: Object.fromEntries(Object.entries(T).map(([k, v]) => [k, v ? v.title : null])) }
+      source: { main: MAIN, ads: ADS, adsFrom: useD1 ? "d1" : "sheet", ...(adsWhy ? { adsNote: adsWhy } : {}), salesFrom: useS ? "d1" : "sheet", ...(salesWhy ? { salesNote: salesWhy } : {}), ...(sheetDates.length ? { sheetDates } : {}), ...(estDates.length ? { splitEst: estDates } : {}), ordersFrom: useO ? "d1" : "sheet", ...(ordWhy ? { ordersNote: ordWhy } : {}), liveFrom: useL ? "d1" : "sheet", ...(useL && liveSheetDates.length ? { liveSheetDates } : {}), ...(liveD && liveD.error ? { liveNote: liveD.error } : {}), tabs: Object.fromEntries(Object.entries(T).map(([k, v]) => [k, v ? v.title : null])) }
     };
     MEM[ck] = { ts: Date.now(), val: out };
     send(res, out);
@@ -429,11 +453,27 @@ async function salesFromD1(lo30, hi) {
   for (const r of psR || []) { const d = parse(r), k = r.date, t = d.total_performance; if (!k || !d.id || !t) continue;
     (out.ps[k] = out.ps[k] || {})[String(d.id)] = { gmv: amt(t.gmv), orders: num(t.orders), items: num(t.items_sold), imp: num(t.product_impressions), clk: num(t.product_clicks), uclk: num(t.unique_clicks),
       sl: src(d.seller_live_performance, "attributed_gmv"), sv: src(d.seller_video_performance, "attributed_gmv"), pc: src(d.seller_product_card_performance, "attributed_gmv"),
-      cl: src(d.affiliate_live_performance, "live_attributed_gmv"), cv: src(d.affiliate_video_performance, "attributed_video_gmv") }; }
+      cl: src(d.affiliate_live_performance, "live_attributed_gmv"), cv: src(d.affiliate_video_performance, "attributed_video_gmv"),
+      lv: (L => ({ orders: num(L.attributed_orders), items: num(L.attributed_sold_items), imp: num(L.product_impressions), clk: num(L.product_clicks), atc: num(L.add_cart_count), uclk: num(L.unique_clicks) }))(d.seller_live_performance || {}) }; }
   for (const r of pdR) { const d = parse(r), k = r.date, o = d.overall_performance || {}; if (!k || !d.id) continue; (out.pd[k] = out.pd[k] || {})[String(d.id)] = { gmv: amt(o.gmv), orders: num(o.orders), items: num(o.items_sold) }; }
   for (const r of pcR) { const d = parse(r), k = r.date; if (!k || !d.product_id) continue; const T = d.traffic || {};
     ((out.pc[k] = out.pc[k] || {})[String(d.product_id)] = out.pc[k][String(d.product_id)] || {})[d.content_type] = { tot: num((d.total || {}).gmv), af: Math.max(0, num((d.affiliate || {}).gmv)), imp: num(T.impressions), pv: num(T.page_views), upv: num(T.avg_unique_page_views) }; }
   for (const r of shR) { const d = parse(r), k = r.date, g = (d.sales || {}).gmv || {}; if (!k) continue; const o = out.shop[k] = { gmv: amt(g.overall), visitors: num((d.traffic || {}).avg_visitors) }; for (const x of g.breakdowns || []) o[x.type] = amt(x.gmv); }
+  return out;
+}
+// D1 라이브 방송(live_sessions: 브랜드·제휴 모두). date = 방송 시작일(LA). days = 방송이 하나라도 있는 날
+async function liveFromD1(lo30, hi) {
+  const { d1Rows } = require("./d1.js");
+  const parse = r => (typeof r.data === "string" ? JSON.parse(r.data) : r.data) || {};
+  const amt = v => num(v && typeof v === "object" ? v.amount : v);
+  const chunks = []; for (let k = lo30; k <= hi; k = addDays(k, 6)) { const e = addDays(k, 5); chunks.push([k, e > hi ? hi : e]); }
+  const fmt = new Intl.DateTimeFormat("sv-SE", { timeZone: "America/Los_Angeles", year: "numeric", month: "2-digit", day: "2-digit", hour: "numeric", minute: "2-digit", second: "2-digit", hour12: false });
+  const out = { rows: [], days: {} };
+  for (const r of (await Promise.all(chunks.map(([f, t]) => d1Rows("live_sessions", f, t)))).flat()) { const d = parse(r), S = d.sales_performance || {}, I = d.interaction_performance || {}; if (!r.date || !d.username) continue;
+    const st = +d.start_time || 0, en = +d.end_time || 0, t = st ? fmt.format(new Date(st * 1000)).replace(/ 0(\d):/, " $1:").replace(/ 24:/, " 0:") : "";
+    out.days[r.date] = true;
+    out.rows.push({ date: r.date, h: String(d.username).trim().toLowerCase(), title: d.title || "", start: t, minutes: st && en > st ? Math.round((en - st) / 60) : 0, gmv: amt(S.gmv), items: num(S.items_sold), sku: num(S.sku_orders), cust: num(S.customers),
+      viewers: num(I.viewers), views: num(I.views), clicks: num(I.product_clicks), avgview: num(I.avg_viewing_duration), followers: num(I.new_followers) }); }
   return out;
 }
 // D1 제휴 주문(affiliate_orders, 주문 생성일 LA 기준) → 시트 '주문별 AF 매출 RAW' 와 같은 칸 배치의 행.
@@ -463,7 +503,7 @@ function splitSales(S, hint) {
     const o = out[k] = {};
     for (const id in S.ps[k]) { const v = S.ps[k][id]; if (!(v.gmv > 0 || v.orders > 0 || v.imp > 0)) continue; const tr = {};
       for (const c of ["cv", "cl", "sv", "sl", "pc"]) tr[c] = [v[c][1], v[c][2], v[c][3]];
-      o[id] = { gmv: v.gmv, orders: v.orders, items: v.items, cl: v.cl[0], cv: v.cv[0], sl: v.sl[0], sv: v.sv[0], pc: v.pc[0], imp: v.imp, clk: v.clk, uclk: v.uclk, tr }; }
+      o[id] = { gmv: v.gmv, orders: v.orders, items: v.items, cl: v.cl[0], cv: v.cv[0], sl: v.sl[0], sv: v.sv[0], pc: v.pc[0], imp: v.imp, clk: v.clk, uclk: v.uclk, tr, lv: v.lv }; }
     Object.defineProperty(o, "_real", { value: true, enumerable: false });
   }
   for (const k of Object.keys(S.pd)) { if (out[k]) continue;
