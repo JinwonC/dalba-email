@@ -306,8 +306,8 @@ section[data-panel]{display:flex;flex-direction:column;gap:12px}
   <div class="bar">
     <div><div class="note">d'Alba US TikTok Shop</div><h1>매출 원인 지도</h1></div>
     <form class="period" id="pform" aria-label="기간 선택">
-      <label for="a">기준</label><input id="a" type="date"><span class="note">~</span><input id="a2" type="date">
-      <label for="b">비교</label><input id="b" type="date"><span class="note">~</span><input id="b2" type="date">
+      <label for="a">보는 기간</label><input id="a" type="date"><span class="note">~</span><input id="a2" type="date">
+      <label for="b">비교할 기간</label><input id="b" type="date"><span class="note">~</span><input id="b2" type="date">
       <button class="chip" type="button" data-p="prev" aria-pressed="true">전날 / 직전 같은 길이</button>
       <button class="chip" type="button" data-p="wow" aria-pressed="false">지난주 같은 요일</button>
       <button class="btn ghost" type="submit">보기</button>
@@ -367,7 +367,7 @@ function prep(raw) {
 function render(raw) {
   D = prep(raw); NODES = {};
   const {st, A, B} = D, n = st.a, o = st.b, TOT = n.gmv - o.gmv;
-  $("#periodNote").textContent = `기준 ${md(A[0])}(${DOW(A[0])})${A[1] !== A[0] ? " ~ " + md(A[1]) + "(" + DOW(A[1]) + ")" : ""} vs 비교 ${md(B[0])}(${DOW(B[0])})${B[1] !== B[0] ? " ~ " + md(B[1]) + "(" + DOW(B[1]) + ")" : ""}${D.norm ? " · 기간 길이가 달라 일평균으로 비교합니다" : ""}`;
+  $("#periodNote").textContent = `${A[0] === A[1] ? md(A[0]) + "(" + DOW(A[0]) + ")" : md(A[0]) + "~" + md(A[1])} 매출을 ${B[0] === B[1] ? md(B[0]) + "(" + DOW(B[0]) + ")" : md(B[0]) + "~" + md(B[1])}와 비교합니다${D.norm ? " · 기간 길이가 달라 하루 평균으로 비교합니다" : ""}`;
   const chans = [
     {id: "live", name: "브랜드 라이브", key: "sl"}, {id: "afl", name: "AF 라이브", key: "cl"}, {id: "video", name: "AF 영상", key: "cv"},
     {id: "card", name: "상품카드", key: "pc"}, {id: "sv", name: "셀러 영상", key: "sv"}].map(c => ({...c, o: o[c.key], n: n[c.key], d: n[c.key] - o[c.key]})).sort((x, y) => Math.abs(y.d) - Math.abs(x.d));
@@ -378,10 +378,10 @@ function render(raw) {
   const adNote = Math.abs(D.ads.a.prodSpend * D.fa - D.ads.b.prodSpend * D.fb) < D.ads.b.prodSpend * D.fb * 0.05 ? " 상품 광고비는 거의 같습니다." : ` 상품 광고비는 ${sd(D.ads.a.prodSpend * D.fa - D.ads.b.prodSpend * D.fb)} 움직였습니다.`;
   $("#app").innerHTML = `
   <div class="headline">매출 <b class="num">${usd(n.gmv)}</b>, 비교 대비 <b class="num ${cls(TOT)}">${sd(TOT)} (${spc(o.gmv, n.gmv)})</b>. 가장 크게 움직인 건 <b style="color:var(${COL[top.id]})">${top.name} ${sd(top.d)}</b>입니다.${liveNote}${adNote}</div>
-  <div class="tabs" role="tablist">${[["ag", "에이전트 리포트"], ["sum", "요약"], ["cre", "광고 소재"], ["cb", "Creative Boost"], ["top", "크리에이터"], ["paid", "유가 협업"], ["live", "라이브"]].map(([k, t]) => `<button class="tab" type="button" role="tab" data-tab="${k}" aria-selected="${k === TAB}">${t}</button>`).join("")}</div>
+  <div class="tabs" role="tablist">${[["sum", "요약"], ["cre", "광고 소재"], ["cb", "Creative Boost"], ["top", "크리에이터"], ["paid", "유가 협업"], ["live", "라이브"]].map(([k, t]) => `<button class="tab" type="button" role="tab" data-tab="${k}" aria-selected="${k === TAB}">${t}</button>`).join("")}</div>
   <section data-panel="ag"><div class="box"><div class="bar"><div><h3 id="agTitle">에이전트 데일리 리포트</h3><p class="note" id="agNote" style="margin:2px 0 0"></p></div><div class="seg"><button class="btn" id="agRun" type="button">분석하기</button><button class="btn ghost" id="agRe" type="button">다시 분석</button></div></div></div><div class="box" id="agSumBox" hidden><div class="agsum" id="agSum"></div></div><div class="aggrid" id="agGrid"></div></section>
-  <section data-panel="sum"><div class="box"><div class="adk" id="sumKpi"></div></div><div class="box"><h3>채널별 증감</h3><div id="wf"></div></div>
-    <div class="main"><div class="mapbox" id="mapbox"><div class="bar" style="padding:6px 8px 2px"><h3>매출 원인 지도</h3><button class="chip" id="tourBtn" type="button">큰 원인부터 차례로 보기 ▶</button></div><div class="legend" id="legend"></div><div class="mhint">← 옆으로 밀어서 보기 →</div><svg id="map" role="img" aria-label="매출 원인 노선도"></svg></div><aside class="card" id="card" aria-live="polite"></aside></div></section>
+  <section data-panel="sum"><div class="box"><div class="adk" id="sumKpi"></div></div><div class="box"><h3 id="wfTitle">채널별 증감</h3><div id="wf"></div></div>
+    <div class="main"><div class="mapbox" id="mapbox"><div class="bar" style="padding:6px 8px 2px"><h3>매출 원인 지도</h3><button class="chip" id="tourBtn" type="button">큰 원인부터 차례로 보기 ▶</button></div><div id="mapsel"></div><div class="legend" id="legend"></div><div class="mhint">← 옆으로 밀어서 보기 →</div><svg id="map" role="img" aria-label="매출 원인 노선도"></svg></div><aside class="card" id="card" aria-live="polite"></aside></div></section>
   <section data-panel="cre"><div id="adtop"></div><div class="box"><div class="bar"><div><h3 id="lgd"></h3><p class="note" id="lgdNote" style="margin:2px 0 0"></p></div><div class="seg"><button class="chip" type="button" data-cv="prod" aria-pressed="true">제품별</button><button class="chip" type="button" data-cv="cre" aria-pressed="false">크리에이터별</button></div></div><div id="cview"></div></div></section>
   <section data-panel="cb"><div id="cbview" style="display:flex;flex-direction:column;gap:12px"></div></section>
   <section data-panel="top"><div class="box"><div class="pchips" id="tcv"><button class="chip" type="button" data-tcv="top">TOP 30</button><button class="chip" type="button" data-tcv="first">첫 매출 (신규 크리에이터 · 새 영상)</button><button class="chip" type="button" data-tcv="post">자주 올리는 크리에이터</button></div></div><div class="box" id="tcTop"><div class="bar"><p class="note" id="tcnote" style="margin:0"></p><div class="seg" id="tcf"><button class="chip" type="button" data-f="all" aria-pressed="true">전체</button><button class="chip" type="button" data-f="slow" aria-pressed="false">매출 둔화</button><button class="chip" type="button" data-f="stop" aria-pressed="false">포스팅·라이브 멈춤</button></div></div><div class="ctable" id="top50"></div><div class="seg" id="tcpg" style="justify-content:center"></div></div><div id="tcx" style="display:flex;flex-direction:column;gap:12px" hidden></div></section>
@@ -393,10 +393,10 @@ function render(raw) {
   document.querySelectorAll("[data-goto]").forEach(b => b.onclick = () => { TAB = b.dataset.goto; showTab(); window.scrollTo({top: 0, behavior: "smooth"}); });
   $("#tourBtn").onclick = () => tour(0);
   showTab();
-  drawTop50(); drawSumKpi(); drawBoost(); drawCreatorTab(); drawWaterfall(); drawMap(); drawCView(); drawLive(); select("root"); loadAgents();
+  drawTop50(); drawSumKpi(); drawBoost(); drawCreatorTab(); drawWaterfall(); drawMap(); drawCView(); drawLive(); select("root");
   fillHandles();
 }
-let TAB = new URLSearchParams(location.search).get("tab") || "ag";
+let TAB = new URLSearchParams(location.search).get("tab") || "sum"; if (TAB === "ag") TAB = "sum"; // 에이전트 리포트 탭은 없앴다
 function showTab() {
   document.querySelectorAll("[data-tab]").forEach(b => b.setAttribute("aria-selected", b.dataset.tab === TAB));
   document.querySelectorAll("[data-panel]").forEach(p => p.hidden = p.dataset.panel !== TAB);
@@ -415,14 +415,17 @@ function drawSumKpi() {
   $("#sumKpi").innerHTML = T.map(([t, a, b, f, good]) => { const d = a - b, p = b ? d / b * 100 : null;
     return `<div><div class="t">${t}${D.norm && /매출|주문|광고비/.test(t) ? " (하루 평균)" : ""}</div><div class="v">${f(a)}</div><div class="s">비교 ${f(b)} · <span class="${good ? (Math.abs(p || 0) < 0.05 ? "muted" : p > 0 ? "up" : "down") : ""}">${p == null ? "-" : (p >= 0 ? "+" : "") + p.toFixed(1) + "%"}</span></div></div>`; }).join("");
 }
+// 기간을 사람이 읽는 말로: 하루면 "11/16(월)", 여러 날이면 "11/2~11/8"
+const perLabel = P => P[0] === P[1] ? `${md(P[0])}(${DOW(P[0])})` : `${md(P[0])}~${md(P[1])}`;
 function drawWaterfall() {
-  const ch = [...D.chans].sort((x, y) => y.d - x.d), o = D.st.b.gmv, n = D.st.a.gmv;
+  const ch = [...D.chans].sort((x, y) => y.d - x.d), o = D.st.b.gmv, n = D.st.a.gmv, LA = perLabel(D.A), LB = perLabel(D.B);
+  const wt = $("#wfTitle"); if (wt) wt.innerHTML = `채널별 증감 <span class="note" style="font-weight:400">· ${LB} 매출 ${usd(o)}에서 ${LA} 매출 ${usd(n)}로 가는 동안 채널마다 얼마나 올리고 깎았는지${D.norm ? " (하루 평균)" : ""}</span>`;
   if (innerWidth < 700) {
     const mx = Math.max(1, ...ch.map(c => Math.abs(c.d)));
     $("#wf").innerHTML = `<div class="hb">${ch.map(c => `<div class="r" style="grid-template-columns:84px minmax(0,1fr) 70px"><span>${c.name}</span><div class="dv" style="display:grid;grid-template-columns:1fr 1fr;height:14px"><div style="display:flex;justify-content:flex-end;border-right:1px solid var(--muted)">${c.d < 0 ? `<i style="width:${(-c.d / mx * 100).toFixed(1)}%;background:var(--down);border-radius:3px 0 0 3px"></i>` : ""}</div><div style="display:flex">${c.d > 0 ? `<i style="width:${(c.d / mx * 100).toFixed(1)}%;background:var(--up);border-radius:0 3px 3px 0"></i>` : ""}</div></div><span class="${cls(c.d)}" style="color:var(--${c.d >= 0 ? "up" : "down"})">${sd(c.d)}</span></div>`).join("")}</div><p class="note" style="margin:0">${usd(o)} → ${usd(n)}</p>`;
     return;
   }
-  const steps = [{name: "비교 매출", v: o, total: true}, ...ch.map(c => ({name: c.name, d: c.d, id: c.id})), {name: "기준 매출", v: n, total: true}];
+  const steps = [{name: LB + " 매출", sub: "비교한 기간", v: o, total: true}, ...ch.map(c => ({name: c.name, d: c.d, id: c.id})), {name: LA + " 매출", sub: "보는 기간", v: n, total: true}];
   let run = o; const bars = steps.map(st => { if (st.total) return {...st, y0: 0, y1: st.v}; const b = {...st, y0: run, y1: run + st.d}; run += st.d; return b; });
   const lo = Math.min(...bars.filter(b => !b.total).flatMap(b => [b.y0, b.y1]), n, o) * 0.9, hi = Math.max(...bars.flatMap(b => [b.y0, b.y1])) * 1.02;
   const W = 900, H = 230, pb = 40, pt = 22, bw = W / steps.length, y = v => pt + (H - pt - pb) * (1 - (v - lo) / (hi - lo));
@@ -433,7 +436,7 @@ function drawWaterfall() {
     s += `<g data-tip="${b.name}<br>${b.total ? usd(b.v) : sd(b.d) + " (" + usd(b.y0) + " → " + usd(b.y1) + ")"}"><rect x="${x}" y="${top}" width="${w}" height="${hh}" rx="4" fill="${col}" ${b.total ? 'fill-opacity=".55"' : ""}/>`;
     if (i < bars.length - 1) s += `<line x1="${x + w}" x2="${x + bw}" y1="${y(b.total ? b.v : b.y1)}" y2="${y(b.total ? b.v : b.y1)}" stroke="${css("--muted")}" stroke-dasharray="2 3"/>`;
     s += `<text x="${x + w / 2}" y="${top - 6}" text-anchor="middle" font-size="12.5" font-weight="600" class="num" fill="${b.total ? css("--ink") : col}">${b.total ? usd(b.v) : sd(b.d)}</text>`;
-    s += `<text x="${x + w / 2}" y="${H - 20}" text-anchor="middle" font-size="12" fill="${css("--ink")}">${b.name}</text>${b.total ? "" : `<text x="${x + w / 2}" y="${H - 5}" text-anchor="middle" font-size="10.5" fill="${css("--muted")}">비교 매출의 ${(b.d >= 0 ? "+" : "") + (b.d / o * 100).toFixed(1)}%</text>`}</g>`;
+    s += `<text x="${x + w / 2}" y="${H - 20}" text-anchor="middle" font-size="12" fill="${css("--ink")}">${b.name}</text><text x="${x + w / 2}" y="${H - 5}" text-anchor="middle" font-size="10.5" fill="${css("--muted")}">${b.total ? b.sub : `${LB} 매출의 ${(b.d >= 0 ? "+" : "") + (b.d / o * 100).toFixed(1)}%`}</text></g>`;
   });
   $("#wf").innerHTML = `<div style="overflow-x:auto"><div style="min-width:640px">${s}</svg></div></div>`;
   bindTips($("#wf"));
@@ -602,8 +605,9 @@ function laneData() {
     } else if (ch.id === "video") {
       // 제품마다 같은 칸: 광고비 → 신규/최근/오래된 소재 → 가장 오른 소재 → 가장 빠진 소재
       // 많이 움직인 10개 제품 + 항상 보는 제품(더블라인·멀티밤·갈바닉 아이크림)은 변동이 작아도 넣는다
-      const vlist = by("cv").slice(0, 10);
-      PIN_PRODS.forEach(id => { if (vlist.some(x => x.p.id === id)) return; const q = P.find(z => z.id === id); if (q) vlist.push({p: q, d: q.a.cv - q.b.cv, o: q.b.cv, n: q.a.cv}); });
+      // 보일 제품: 사용자가 고른 목록이 있으면 그것, 없으면 기본(많이 움직인 10개 + 항상 보는 3개). 증감 큰 순서
+      const ids = MAPP ? [...MAPP] : mapDefault();
+      const vlist = ids.map(id => P.find(z => z.id === id)).filter(Boolean).map(q => ({p: q, d: q.a.cv - q.b.cv, o: q.b.cv, n: q.a.cv})).sort((x, y) => Math.abs(y.d) - Math.abs(x.d));
       for (const x of vlist) {
         const L = D.cre.filter(c => c.pid === x.p.id), id = x.p.id;
         const grp = k => L.filter(c => ageOf(c) === k);
@@ -612,10 +616,11 @@ function laneData() {
         const upC = [...L].sort((u, v) => v.dg - u.dg)[0], dnC = [...L].sort((u, v) => u.dg - v.dg)[0];
         const beads = !L.length ? [] : [
           {id: "va-" + id, label: "", d: ad, neutral: true, sub: "", kind: "adspend", data: {p: x.p}, col: 0},
-          ...["new", "mid", "old"].map((k, ki) => ({id: "vg-" + k + id, label: grp(k).length + "개", d: sumd(grp(k)), sub: "", kind: "agegrp", data: {p: x.p, L: grp(k), k}, col: ki + 1}))];
-        if (upC && upC.dg > 0) beads.push({id: "c-" + upC.cid + upC.camp, label: upC.label, d: upC.dg, sub: "", kind: "creative", data: upC, col: 4});
-        if (dnC && dnC.dg < 0) beads.push({id: "c-" + dnC.cid + dnC.camp, label: dnC.label, d: dnC.dg, sub: "", kind: "creative", data: dnC, col: 5});
-        sub.push({id: "v-" + id, name: x.p.name, d: x.d, o: x.o, n: x.n, kind: "prodlane", prod: x.p, beads});
+          ...["new", "mid", "old"].map((k, ki) => ({id: "vg-" + k + id, label: grp(k).length + "개", d: sumd(grp(k)), sub: "", kind: "agegrp", data: {p: x.p, L: grp(k), k}, col: ki + 2}))];
+        if (upC && upC.dg > 0) beads.push({id: "c-" + upC.cid + upC.camp, label: upC.label, d: upC.dg, sub: "", kind: "creative", data: upC, col: 5});
+        if (dnC && dnC.dg < 0) beads.push({id: "c-" + dnC.cid + dnC.camp, label: dnC.label, d: dnC.dg, sub: "", kind: "creative", data: dnC, col: 6});
+        const rsa = x.p.ads ? x.p.ads.a.spend : L.reduce((q, c) => q + c.a.spend, 0), rga = x.p.ads ? x.p.ads.a.gmv : L.reduce((q, c) => q + c.a.gmv, 0), rsb = x.p.ads ? x.p.ads.b.spend : L.reduce((q, c) => q + c.b.spend, 0), rgb = x.p.ads ? x.p.ads.b.gmv : L.reduce((q, c) => q + c.b.gmv, 0);
+        sub.push({id: "v-" + id, name: x.p.name, d: x.d, o: x.o, n: x.n, kind: "prodlane", prod: x.p, beads, roi: L.length ? {a: rsa >= 1 ? rga / rsa : null, b: rsb >= 1 ? rgb / rsb : null, sa: rsa * D.fa, ga: rga * D.fa, sb: rsb * D.fb, gb: rgb * D.fb} : null});
       }
     } else {
       const k = ch.key;
@@ -624,6 +629,26 @@ function laneData() {
     lanes.push({...ch, sub: sub.filter(s => s.beads.length || s.kind === "prodlane")});
   }
   return lanes;
+}
+// 원인 지도에 보일 제품: 기본은 많이 움직인 10개 + 항상 보는 3개. 사용자가 고르면 그 목록을 브라우저에 기억한다
+let MAPP = null, MAPOPEN = false;
+try { const v = JSON.parse(localStorage.getItem("mapProds") || "null"); if (Array.isArray(v)) MAPP = new Set(v); } catch (e) {}
+function mapDefault() {
+  const P = D.prods, L = P.map(p => ({p, d: p.a.cv - p.b.cv})).filter(x => Math.abs(x.d) >= 30).sort((x, y) => Math.abs(y.d) - Math.abs(x.d)).slice(0, 10).map(x => x.p.id);
+  PIN_PRODS.forEach(id => { if (!L.includes(id) && P.some(p => p.id === id)) L.push(id); });
+  return L;
+}
+function drawMapSel() {
+  const el = $("#mapsel"); if (!el) return;
+  const shown = new Set(MAPP ? [...MAPP] : mapDefault());
+  const cand = D.prods.filter(p => p.a.gmv + p.b.gmv >= 30 || shown.has(p.id)).sort((x, y) => (y.a.gmv + y.b.gmv) - (x.a.gmv + x.b.gmv)).slice(0, 40);
+  el.innerHTML = `<details ${MAPOPEN ? "open" : ""} style="padding:2px 8px 6px"><summary style="cursor:pointer;font-size:13px;font-weight:600">AF 영상 줄에 보일 제품 고르기 <span class="note" style="font-weight:400">· ${cand.filter(p => shown.has(p.id)).length}개 표시 중${MAPP ? " (직접 고름)" : " (기본: 많이 움직인 제품)"}</span></summary>
+    <div class="pchips" style="margin-top:8px">${cand.map(p => `<button class="chip" type="button" data-mp="${p.id}" aria-pressed="${shown.has(p.id)}" title="${esc(p.full || p.name)}">${shown.has(p.id) ? "✓ " : "+ "}${esc(p.name)}</button>`).join("")}${MAPP ? `<button class="chip" type="button" data-mpreset="1" style="border-style:dashed">기본으로 되돌리기</button>` : ""}</div>
+    <p class="note" style="margin:6px 0 0">누르면 지도에 넣거나 뺍니다. 고른 목록은 이 브라우저에 기억됩니다.</p></details>`;
+  el.querySelector("details").ontoggle = e => { MAPOPEN = e.target.open; };
+  const save = () => { try { MAPP ? localStorage.setItem("mapProds", JSON.stringify([...MAPP])) : localStorage.removeItem("mapProds"); } catch (e) {} MAPOPEN = true; drawMap(); };
+  el.querySelectorAll("[data-mp]").forEach(b => b.onclick = () => { if (!MAPP) MAPP = new Set(mapDefault()); const id = b.dataset.mp; MAPP.has(id) ? MAPP.delete(id) : MAPP.add(id); save(); });
+  el.querySelectorAll("[data-mpreset]").forEach(b => b.onclick = () => { MAPP = null; save(); });
 }
 function drawMap() {
   const lanes = laneData(); D.lanes = lanes;
@@ -634,37 +659,49 @@ function drawMap() {
   const maxL = Math.max(...lanes.map(l => Math.abs(l.d))) || 1;
   const allB = lanes.flatMap(l => l.sub.flatMap(s => s.beads)).filter(b => b.d != null);
   const maxB = Math.max(1, ...allB.map(b => Math.abs(b.d)));
+  const maxP = Math.max(1, ...lanes.flatMap(l => l.sub.filter(s => s.kind === "prodlane").map(s => Math.abs(s.d))));
+  // 크기가 클수록 진하게: 0~1 사이 세기 (작은 값도 보이도록 제곱근)
+  const str = (d, mx) => Math.sqrt(Math.min(1, Math.abs(d) / mx));
   const svg = $("#map"); svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
+  const HELP = [["광고비", "이 제품 광고비가 비교 기간보다 얼마나 늘거나 줄었는지입니다. 회색이 진하고 클수록 변화가 큽니다."], ["ROI", "광고 매출 ÷ 광고비. 큰 숫자가 보는 기간, 작은 숫자가 비교 기간입니다. 올랐으면 초록, 내렸으면 빨강."], ["신규 소재", "보는 날 기준 7일 안에 올라온 영상들의 매출 증감 합계입니다. 위 숫자는 소재 개수."], ["최근 소재", "올라온 지 8~30일 된 영상들의 매출 증감 합계입니다."], ["오래된 소재", "올라온 지 30일이 넘은 영상들의 매출 증감 합계입니다."], ["▲ 오른 소재", "이 제품에서 매출이 가장 많이 오른 영상 하나입니다."], ["▼ 빠진 소재", "이 제품에서 매출이 가장 많이 빠진 영상 하나입니다."]];
   let s = "";
   lanes.forEach((l, i) => {
     const col = css(COL[l.id]), {y0} = pos[i], cy = y0 + headH + (l.sub.length * rowH) / 2 - rowH / 2 + 8, cx = 190;
     const w = 3 + 14 * Math.abs(l.d) / maxL;
     const p0 = `M${rx},${ry} C${rx + 60},${ry} ${cx - 60},${cy} ${cx},${cy}`;
     s += `<path d="${p0}" fill="none" stroke="${col}" stroke-width="${w}" stroke-linecap="round"/><path class="flow ${l.d < 0 ? "out" : ""}" d="${p0}" fill="none" stroke="${css("--surface")}" stroke-width="${Math.max(1.5, w / 4)}" stroke-dasharray="3 21"/>`;
-    if (l.id === "video") ["광고비", "신규 소재", "최근 소재", "오래된 소재", "▲ 가장 오른", "▼ 가장 빠진"].forEach((t, k) => s += `<text x="${cx + 330 + k * 84}" y="${y0 + 14}" text-anchor="middle" font-size="11" font-weight="700" fill="${css("--muted")}">${t}</text>`);
+    if (l.id === "video") HELP.forEach(([t, tip], k) => { const hx = cx + 330 + k * 84, tw = t.length * 10;
+      s += `<g data-tip="<b>${t}</b><br>${tip}" style="cursor:help"><text x="${hx - 7}" y="${y0 + 14}" text-anchor="middle" font-size="11" font-weight="700" fill="${css("--muted")}">${t}</text>
+        <circle cx="${hx - 7 + tw / 2 + 9}" cy="${y0 + 10}" r="6.5" fill="${css("--soft")}" stroke="${css("--muted")}" stroke-width="1"/><text x="${hx - 7 + tw / 2 + 9}" y="${y0 + 13.5}" text-anchor="middle" font-size="9.5" font-weight="700" fill="${css("--muted")}">?</text></g>`; });
     s += `<text x="${cx - 4}" y="${y0 + 14}" font-size="14" font-weight="700" fill="${col}">${l.name} <tspan class="num" fill="${css(l.d >= 0 ? "--up" : "--down")}" font-size="13">${sd(l.d)}</tspan><tspan fill="${css("--muted")}" font-size="12"> ${usd(l.o)} → ${usd(l.n)}</tspan></text>`;
     l.sub.forEach((sb, j) => {
       const ly = y0 + headH + j * rowH + 22, sw = Math.max(2, w * 0.6);
       const p1 = `M${cx},${cy} C${cx + 50},${cy} ${cx + 40},${ly} ${cx + 100},${ly} L${W - 20},${ly}`;
-      s += `<path d="${p1}" fill="none" stroke="${col}" stroke-width="${sw}" stroke-linecap="round" opacity=".55"/>`;
-      // 서브 레인 이름표(제품/그룹)
-      const lab = sb.kind === "prodlane" ? `${sb.name}` : sb.name;
-      const dtxt = sb.kind === "prodlane" ? sd(sb.d) : "";
-      const lid = sb.kind === "prodlane" ? "pl-" + sb.prod.id + "-" + l.id : "grp-" + sb.id;
-      NODES[lid] = sb.kind === "prodlane" ? {type: "prodlane", lane: l, sub: sb} : {type: "group", lane: l, sub: sb};
-      s += `<g class="st" tabindex="0" role="button" data-id="${lid}" aria-label="${lab} ${dtxt}"><rect x="${cx + 96}" y="${ly - 13}" width="168" height="26" rx="13" fill="${css("--surface")}" stroke="${sb.kind === "prodlane" ? css(sb.d >= 0 ? "--up" : "--down") : col}" stroke-width="2.5"/>
-        <text x="${cx + 108}" y="${ly + 4}" font-size="12" font-weight="600" fill="${css("--ink")}">${lab.length > 13 ? lab.slice(0, 12) + "…" : lab}</text>
-        <text x="${cx + 256}" y="${ly + 4}" font-size="11.5" text-anchor="end" class="num" fill="${css(sb.d >= 0 ? "--up" : "--down")}">${dtxt}</text></g>`;
+      s += `<path d="${p1}" fill="none" stroke="${col}" stroke-width="${sw}" stroke-linecap="round" opacity=".35"/>`;
+      const isP = sb.kind === "prodlane", lab = sb.name, dtxt = isP ? sd(sb.d) : "";
+      const lid = isP ? "pl-" + sb.prod.id + "-" + l.id : "grp-" + sb.id;
+      NODES[lid] = isP ? {type: "prodlane", lane: l, sub: sb} : {type: "group", lane: l, sub: sb};
+      // 제품 이름표: 증감이 클수록 진한 초록/빨강으로 칠한다
+      const pc = isP ? css(sb.d >= 0 ? "--up" : "--down") : col, pt = isP ? str(sb.d, maxP) : 0, dark = pt > 0.62;
+      s += `<g class="st" tabindex="0" role="button" data-id="${lid}" aria-label="${lab} ${dtxt}"><rect x="${cx + 96}" y="${ly - 13}" width="168" height="26" rx="13" fill="${css("--surface")}"/><rect x="${cx + 96}" y="${ly - 13}" width="168" height="26" rx="13" fill="${pc}" fill-opacity="${isP ? (0.1 + 0.9 * pt).toFixed(2) : 0}" stroke="${pc}" stroke-width="2.5"/>
+        <text x="${cx + 108}" y="${ly + 4}" font-size="12" font-weight="600" fill="${dark ? "#fff" : css("--ink")}">${lab.length > 13 ? lab.slice(0, 12) + "…" : lab}</text>
+        <text x="${cx + 256}" y="${ly + 4}" font-size="11.5" font-weight="700" text-anchor="end" class="num" fill="${dark ? "#fff" : pc}">${dtxt}</text></g>`;
+      // ROI 칸 (광고비 옆): 보는 기간 ROI와 비교 기간 ROI
+      if (isP && sb.roi) { const bx = cx + 330 + 84, R = sb.roi, up = R.a != null && R.b != null ? R.a - R.b : 0, rc = Math.abs(up) < 0.05 ? css("--muted") : css(up > 0 ? "--up" : "--down");
+        s += `<g data-tip="<b>${lab} ROI</b><br>보는 기간 ${R.a == null ? "-" : R.a.toFixed(2)} (광고비 ${usd(R.sa)} · 광고 매출 ${usd(R.ga)})<br>비교 기간 ${R.b == null ? "-" : R.b.toFixed(2)} (광고비 ${usd(R.sb)} · 광고 매출 ${usd(R.gb)})"><rect x="${bx - 30}" y="${ly - 13}" width="60" height="26" rx="8" fill="${css("--surface")}" stroke="${rc}" stroke-width="1.5"/>
+          <text x="${bx}" y="${ly + 4.5}" text-anchor="middle" font-size="12.5" font-weight="700" class="num" fill="${css("--ink")}">${R.a == null ? "-" : R.a.toFixed(2)}</text>
+          <text x="${bx}" y="${ly + 26}" text-anchor="middle" font-size="10.5" class="num" fill="${rc}">${R.b == null ? "" : "비교 " + R.b.toFixed(2)}</text></g>`; }
       sb.beads.forEach((b, k) => {
-        const bx = cx + 330 + (b.col ?? k) * 84, r = b.d == null ? 7 : 5 + 11 * Math.sqrt(Math.abs(b.d) / maxB);
-        const ring = b.d == null || b.neutral ? css("--neutral") : css(b.d >= 0 ? "--up" : "--down");
+        const bx = cx + 330 + (b.col ?? k) * 84, t0 = b.d == null ? 0 : str(b.d, maxB), r = b.d == null ? 7 : 6 + 13 * t0;
+        const c = b.d == null || b.neutral ? css("--muted") : css(b.d >= 0 ? "--up" : "--down");
         NODES[b.id] = {type: "bead", lane: l, sub: sb, bead: b};
         const t = b.label.length > 11 ? b.label.slice(0, 10) + "…" : b.label;
-        s += `<g class="st" tabindex="0" role="button" data-id="${b.id}" aria-label="${b.label} ${sd(b.d)}"><circle cx="${bx}" cy="${ly}" r="${r}" fill="${css("--surface")}" stroke="${ring}" stroke-width="3.5"/>
+        // 구슬: 속을 칠하고, 증감이 클수록 크고 진하게
+        s += `<g class="st" tabindex="0" role="button" data-id="${b.id}" aria-label="${b.label} ${sd(b.d)}"><circle cx="${bx}" cy="${ly}" r="${r.toFixed(1)}" fill="${css("--surface")}"/><circle cx="${bx}" cy="${ly}" r="${r.toFixed(1)}" fill="${c}" fill-opacity="${(0.18 + 0.82 * t0).toFixed(2)}" stroke="${c}" stroke-width="2"/>
           <text x="${bx}" y="${ly - r - 5}" text-anchor="middle" font-size="10.5" fill="${css("--ink")}">${t}</text>
-          <text x="${bx}" y="${ly + r + 12}" text-anchor="middle" font-size="10.5" class="num" fill="${ring}">${b.d == null ? "" : sd(b.d)}</text></g>`;
+          <text x="${bx}" y="${ly + r + 12}" text-anchor="middle" font-size="10.5" font-weight="${t0 > 0.5 ? 700 : 400}" class="num" fill="${c}">${b.d == null ? "" : sd(b.d)}</text></g>`;
       });
-      if (!sb.beads.length) s += `<text x="${cx + 330}" y="${ly + 4}" font-size="11" fill="${css("--muted")}">${sb.kind === "prodlane" ? "광고 소재 없음 (오가닉·라이브 매출)" : "변화 작음"}</text>`;
+      if (!sb.beads.length) s += `<text x="${cx + 330}" y="${ly + 4}" font-size="11" fill="${css("--muted")}">${isP ? "광고 소재 없음 (오가닉·라이브 매출)" : "변화 작음"}</text>`;
     });
     NODES["lane-" + l.id] = {type: "lane", lane: l};
   });
@@ -674,8 +711,8 @@ function drawMap() {
     <text x="${rx}" y="${ry + 28}" text-anchor="middle" font-size="11" class="num" fill="${css("--muted")}">${spc(D.st.b.gmv, D.st.a.gmv)}</text></g>`;
   NODES.root = {type: "root"};
   svg.innerHTML = s;
-  $("#legend").innerHTML = lanes.map(l => `<span><i style="background:var(${COL[l.id]})"></i>${l.name}</span>`).join("") + `<span>선 굵기 = 증감 금액 · 구슬 테두리 <b class="up">초록</b> 올림 / <b class="down">빨강</b> 깎음 · 구슬 크기 = 증감 크기 · 흐르는 점 = 매출이 들어옴/빠짐</span>`;
-  bindSt(svg);
+  $("#legend").innerHTML = lanes.map(l => `<span><i style="background:var(${COL[l.id]})"></i>${l.name}</span>`).join("") + `<span><b class="up">초록</b> = 매출 올림 · <b class="down">빨강</b> = 매출 깎음 · <b>크고 진할수록</b> 증감이 큼 · 회색 = 광고비 변화 · 제목 옆 <b>?</b>에 마우스를 올리면 설명</span>`;
+  bindSt(svg); bindTips(svg); drawMapSel();
   if (CUR) highlight(CUR);
 }
 // 옆 카드가 없는 화면 폭에서는 팝업으로 원인을 보여준다
