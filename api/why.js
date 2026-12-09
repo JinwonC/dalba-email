@@ -93,7 +93,8 @@ module.exports = async (req, res) => {
       camp: tabs(am, t => t === "캠페인광고성과"),
       pid: tabs(am, t => t === "PID매칭"),
       troi: tabs(am, t => t.includes("TROI") || (t.includes("타겟") && t.includes("ROI"))),
-      boost: tabs(am, t => t.toLowerCase() === "creativeboost")
+      boost: tabs(am, t => t.toLowerCase() === "creativeboost"),
+      kill: tabs(am, t => t.toLowerCase() === "kill")
     };
     for (const k of ["prod", "blive", "ord", "cre", "camp"]) if (!T[k]) throw new Error(`필요한 탭을 찾지 못했습니다: ${k}`);
     const q1 = (p, r) => `'${p.title}'!${r}`;
@@ -104,7 +105,7 @@ module.exports = async (req, res) => {
       sheets.spreadsheets.values.batchGet({ spreadsheetId: MAIN, ranges: [
         q1(T.prod, "A1:A"), q1(T.blive, "A1:BH"), T.alive ? q1(T.alive, "E1:E") : q1(T.prod, "A1:A1"), q1(T.ord, "A1:A"), q1(T.ord, "M1:O")] }),
       sheets.spreadsheets.values.batchGet({ spreadsheetId: ADS, ranges: [
-        q1(T.cre, `A${creTail}:A`), q1(T.camp, "A1:G"), T.pid ? q1(T.pid, "A1:C") : q1(T.camp, "A1:A1"), T.troi ? q1(T.troi, "A1:E") : q1(T.camp, "A1:A1"), q1(T.cre, "A1:W1"), T.boost ? q1(T.boost, "A3:E") : q1(T.camp, "A1:A1")] })
+        q1(T.cre, `A${creTail}:A`), q1(T.camp, "A1:G"), T.pid ? q1(T.pid, "A1:C") : q1(T.camp, "A1:A1"), T.troi ? q1(T.troi, "A1:E") : q1(T.camp, "A1:A1"), q1(T.cre, "A1:W1"), T.boost ? q1(T.boost, "A3:E") : q1(T.camp, "A1:A1"), T.kill ? q1(T.kill, "A3:O") : q1(T.camp, "A1:A1")] })
     ]);
     const mv = i => (mainCols.data.valueRanges[i] && mainCols.data.valueRanges[i].values) || [];
     const av = i => (adsCols.data.valueRanges[i] && adsCols.data.valueRanges[i].values) || [];
@@ -261,6 +262,9 @@ module.exports = async (req, res) => {
     // ── Creative Boost (소재별 부스트 조정 내역). 탭이 없으면 null
     const boosts = T.boost ? buildBoosts(av(5), cre, sDates, creatorOf, nameOf) : null;
 
+    // ── Kill 탭 (끈 소재 기록: 조정 일자, 캠페인명, 소재 ID, …, Reactivate 여부·일자). 탭이 없으면 null
+    const kills = T.kill ? buildKills(av(6)) : null;
+
     // ── 브랜드 라이브 세션
     const BL = mv(1), BH = BL[0] || [];
     const bi = n => colIndex(BH, n);
@@ -300,7 +304,7 @@ module.exports = async (req, res) => {
       periods: { a: [a, a2], b: [b, b2], days }, avail,
       store, ads, daily, trend, sparkDates: sDates, topCreators,
       products: Object.values(prods).map(p => ({ ...p, ads: adByPid[p.id] || null, price: { a: priceOf(price.a[p.id]), b: priceOf(price.b[p.id]) } })).sort((x, y) => (y.a.gmv + y.b.gmv) - (x.a.gmv + x.b.gmv)),
-      creatives, troi, boosts, firstSales: cviews.firstSales, posters: cviews.posters, ...(cvErr ? { creatorViewsError: cvErr } : {}),
+      creatives, troi, boosts, kills, firstSales: cviews.firstSales, posters: cviews.posters, ...(cvErr ? { creatorViewsError: cvErr } : {}),
       brandLive: { a: blive.a, b: blive.b, lastBeforeA: lastPrev, daily: bday },
       afLive: creators,
       source: { main: MAIN, ads: ADS, tabs: Object.fromEntries(Object.entries(T).map(([k, v]) => [k, v ? v.title : null])) }
@@ -333,6 +337,16 @@ function buildBoosts(rows, cre, sDates, creatorOf, nameOf) {
   return out;
 }
 module.exports.buildBoosts = buildBoosts;
+function buildKills(rows) {
+  const out = [];
+  for (const r of rows || []) {
+    const date = dkey(r[0]), cid = String(r[2] || "").trim();
+    if (!date || !/^\d{15,20}$/.test(cid)) continue;
+    out.push({ date, camp: String(r[1] || "").trim(), cid, react: String(r[13] || "").trim(), reactDate: dkey(r[14]) });
+  }
+  return out;
+}
+module.exports.buildKills = buildKills;
 // 크리에이터 발굴용 집계 (첫 매출 · 자주 올리는 크리에이터).
 //  dates/meta: '주문별 AF 매출 RAW' 탭 전체의 날짜 열(A)과 크리에이터·콘텐츠 유형·콘텐츠 ID 열(M:O). 같은 행 번호끼리 짝.
 //  TC: 최근 30일 크리에이터별 집계 (기준 기간 A의 매출·영상·제품 포함)
