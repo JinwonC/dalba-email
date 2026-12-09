@@ -91,7 +91,7 @@ module.exports = async (req, res) => {
       ord: tabs(mm, t => t.includes("주문별AF매출RAW")),
       cre: tabs(am, t => t === "소재별광고성과" || t === "광고소재성과"),
       camp: tabs(am, t => t === "캠페인광고성과"),
-      pid: tabs(am, t => t === "PID매칭"),
+      pid: tabs(am, t => t.toUpperCase().startsWith("PID매칭")), // 탭 이름 뒤에 "(수동)" 같은 말이 붙어도 찾는다
       troi: tabs(am, t => t.includes("TROI") || (t.includes("타겟") && t.includes("ROI"))),
       boost: tabs(am, t => t.toLowerCase() === "creativeboost"),
       kill: tabs(am, t => t.toLowerCase() === "kill")
