@@ -642,18 +642,14 @@ function markTags(c) {
   return h;
 }
 const ck = c => `<input type="checkbox" class="adck" data-cid="${c.cid}" ${ADSEL.has(c.cid) ? "checked" : ""} aria-label="이 소재 선택">`;
-// 체크한 소재를 엑셀에서 열리는 CSV로 내려받는다. 앞쪽 열은 시트 탭의 열 순서와 같아서 그대로 붙여 넣을 수 있다
+// 체크한 소재의 영상 ID만 한 줄에 하나씩 내려받는다 (.txt) + 클립보드 복사
 function csvOut(kind) {
   const L = [...ADSEL.values()]; if (!L.length) return;
-  const today = new Intl.DateTimeFormat("sv-SE", {timeZone: "Asia/Seoul"}).format(new Date()), dt = today.replace(/-/g, "/"), n = RULE.days;
-  const q = v => `"${String(v == null ? "" : v).replace(/"/g, '""')}"`, id = c => `"=""${c.cid}"""`, roi = c => c.s7 >= 1 ? (c.g7 / c.s7).toFixed(2) : "";
-  const rows = kind === "kill"
-    ? [["조정 일자", "캠페인명", "소재 ID", `최근 ${n}일 광고비`, `최근 ${n}일 매출`, `최근 ${n}일 ROI`, "크리에이터", "제품", "포스팅일"].map(q).join(","),
-       ...L.map(c => [q(dt), q(c.camp), id(c), q(c.s7.toFixed(2)), q(c.g7.toFixed(2)), q(roi(c)), q(c.creator ? "@" + c.creator : ""), q(c.name), q(c.posted || "")].join(","))]
-    : [["조정 일자 (미국 기준)", "End Date", "캠페인명", "소재ID (VIDEO ID)", "Creative Boost 일 예산", "크리에이터", "제품", "포스팅일", `최근 ${n}일 광고비`, `최근 ${n}일 매출`, `최근 ${n}일 ROI`].map(q).join(","),
-       ...L.map(c => [q(dt), q(""), q(c.camp), id(c), q(""), q(c.creator ? "@" + c.creator : ""), q(c.name), q(c.posted || ""), q(c.s7.toFixed(2)), q(c.g7.toFixed(2)), q(roi(c))].join(","))];
-  const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob(["﻿" + rows.join("\r\n")], {type: "text/csv;charset=utf-8"}));
-  a.download = `${kind === "kill" ? "KILL" : "BOOST"}_${today}_${L.length}.csv`; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500);
+  // 영상 ID만 한 줄에 하나씩. 파일(.txt)로 내려받고, 동시에 클립보드에도 넣어 시트에 바로 붙일 수 있게 한다
+  const today = new Intl.DateTimeFormat("sv-SE", {timeZone: "Asia/Seoul"}).format(new Date()), txt = L.map(c => c.cid).join("\r\n");
+  try { navigator.clipboard.writeText(L.map(c => c.cid).join("\n")).catch(() => {}); } catch (e) {}
+  const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([txt], {type: "text/plain;charset=utf-8"}));
+  a.download = `${kind === "kill" ? "KILL" : "BOOST"}_${today}_${L.length}.txt`; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500);
   L.forEach(c => { ADDONE[c.cid] = {t: kind, at: today}; }); saveDone(); ADSEL.clear(); drawCView(); drawAdBar();
 }
 // 화면 아래에 뜨는 선택 막대
@@ -661,7 +657,7 @@ function drawAdBar() {
   let el = $("#adbar"); if (!el) { el = document.createElement("div"); el.id = "adbar"; document.body.appendChild(el); }
   const n = ADSEL.size; el.hidden = !n || TAB !== "cre"; if (el.hidden) return;
   const marked = [...ADSEL.keys()].filter(k => ADDONE[k]).length;
-  el.innerHTML = `<b>${n}개 선택</b><button class="btn" type="button" data-ab="kill">KILL 목록 내려받기</button><button class="btn" type="button" data-ab="boost">부스팅 목록 내려받기</button><button class="chip" type="button" data-ab="copy">ID 복사</button>${marked ? `<button class="chip" type="button" data-ab="unmark">처리 표시 지우기 (${marked})</button>` : ""}<button class="chip" type="button" data-ab="clear">선택 해제</button>`;
+  el.innerHTML = `<b>${n}개 선택</b><button class="btn" type="button" data-ab="kill">KILL 목록 내려받기</button><button class="btn" type="button" data-ab="boost">부스팅 목록 내려받기</button><span class="note" style="color:inherit;opacity:.75">영상 ID만 한 줄씩 · 클립보드에도 복사됨</span><button class="chip" type="button" data-ab="copy">ID 복사</button>${marked ? `<button class="chip" type="button" data-ab="unmark">처리 표시 지우기 (${marked})</button>` : ""}<button class="chip" type="button" data-ab="clear">선택 해제</button>`;
   el.querySelectorAll("[data-ab]").forEach(b => b.onclick = async () => { const k = b.dataset.ab;
     if (k === "kill" || k === "boost") csvOut(k);
     else if (k === "copy") { try { await navigator.clipboard.writeText([...ADSEL.keys()].join("\n")); b.textContent = "복사됨"; } catch (e) { b.textContent = "복사 실패"; } }
